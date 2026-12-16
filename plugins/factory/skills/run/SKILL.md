@@ -144,7 +144,12 @@ Record: `log <id> approve '{"decision":"MERGE|ESCALATE","reason":"<reason>","mus
   approver said MERGE, use `"escalation-check: <reasons>"`.
 
 ### 7. Merge queue (one at a time)
-**Canary mode: do not merge.** Print, for each `approved` ticket, exactly:
+**Canary mode: do not merge.** If `data.policy.pullRequests` is set (ADR 007),
+print, for each `approved` or escalated ticket, exactly:
+`<id> <status>; human: merge or close the PR that factory pr-sync opens`
+and go to step 8. Do not run `pr-sync` yourself: the operator's wrapper runs it
+after this session, outside the model, because it pushes and merges.
+Otherwise print, for each `approved` ticket, exactly:
 `<id> approved; human: factory human-approve <id> <branch> "<reason>" && factory merge <id> <branch>`
 and go to step 8. The human accepts every merge. `human-approve` records the
 candidate commit, base and policy digest; `merge` recomputes policy before merging.
@@ -163,6 +168,7 @@ Otherwise merge approved tickets one by one, never in parallel:
 Run `factory commit-ledger "factory: run finished"`, then
 `factory board`. Finish with one line per ticket:
 `<id>  merged | approved, awaiting human merge | needs human: <reason>`.
+With `pullRequests` set, "awaiting human merge" means "awaiting the PR decision".
 
 ## Rules of the line
 

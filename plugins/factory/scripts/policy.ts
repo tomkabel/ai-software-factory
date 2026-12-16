@@ -23,6 +23,8 @@ export interface Policy {
   migrations: { path: string; destructive: string } | null;
   models: Models;
   supervisedCanary: { enabled: true; maxBudgetUsd: number; stopAt: "approved" } | null;
+  /** ADR 007. Absent from the digest when unset, so existing policies keep their digest. */
+  pullRequests?: { remote: string; branchPrefix: string };
 }
 
 function readGit(cwd: string, ...args: string[]): string {
@@ -188,6 +190,7 @@ export function loadPolicy(root: string, expected?: string) {
   if (!existsSync(path)) throw new FactoryError(`${path} not found. Run /factory:init in the coordinator checkout first.`);
   const fields = record(readConfig(root, path), "config", [
     "defaultBranch", "maxParallel", "maxRounds", "maxDiffLines", "commands", "editChecks", "alwaysEscalate", "migrations", "models", "supervisedCanary",
+    "pullRequests",
   ]);
   const defaultBranch = text(fields.defaultBranch, "defaultBranch");
   try {
@@ -240,10 +243,24 @@ export function loadPolicy(root: string, expected?: string) {
     if (canary.stopAt !== "approved") throw new FactoryError('supervisedCanary.stopAt must be "approved"');
     supervisedCanary = { enabled: true, maxBudgetUsd: canary.maxBudgetUsd, stopAt: "approved" };
   }
+  let pullRequests: Policy["pullRequests"];
+  if (fields.pullRequests !== undefined && fields.pullRequests !== null) {
+    const pr = record(fields.pullRequests, "pullRequests", ["remote", "branchPrefix"]);
+    const remote = text(pr.remote, "pullRequests.remote");
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(remote)) throw new FactoryError("pullRequests.remote must be a Git remote name");
+    const branchPrefix = text(pr.branchPrefix, "pullRequests.branchPrefix");
+    try {
+      readGit(root, "check-ref-format", "--branch", `${branchPrefix}T-001`);
+    } catch {
+      throw new FactoryError("pullRequests.branchPrefix must form valid Git branch names");
+    }
+    pullRequests = { remote, branchPrefix };
+  }
   const policy: Policy = {
     defaultBranch, commands, editChecks, alwaysEscalate, migrations, models: agentModels(root, fields.models),
     maxParallel: limit(fields.maxParallel, "maxParallel"), maxRounds: limit(fields.maxRounds, "maxRounds"),
     maxDiffLines: limit(fields.maxDiffLines, "maxDiffLines"), supervisedCanary,
+    ...(pullRequests ? { pullRequests } : {}),
   };
   if (hasOverride) warnings.push(`using coordinator command overrides from ${overridePath}`);
   const digest = `sha256:${createHash("sha256").update(canonical(policy)).digest("hex")}`;

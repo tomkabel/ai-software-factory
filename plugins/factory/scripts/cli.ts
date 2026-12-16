@@ -22,6 +22,8 @@
 //   merge <id> <branch>             merge one approved branch (the merge queue)
 //   commit-ledger [message]         commit changes under factory/
 //   report                          yield, rework and escalation numbers
+//   pr-sync                         open PRs for tickets awaiting a person; record merged/closed PRs
+//                                   (separate entry point: scripts/pr-sync.ts, ADR 007)
 //
 import { randomUUID } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
@@ -899,7 +901,7 @@ function dispatch(): void {
   const { values } = parsed;
   const [command, ...rest] = parsed.positionals;
   if (values.help || !command && !parsed.tokens.length) {
-    console.log(`Usage: factory <command> [args] [--root <checkout>] [--policy-digest <digest>] [--json] [--dry-run]\nCommands: ${[...READS, ...WRITES].join(", ")}`);
+    console.log(`Usage: factory <command> [args] [--root <checkout>] [--policy-digest <digest>] [--json] [--dry-run]\nCommands: ${[...READS, ...WRITES, "pr-sync"].join(", ")}`);
     return;
   }
   if (!command || ![...READS, ...WRITES].includes(command)) usage(`unknown command: ${command ?? "(none)"}; use --help`);

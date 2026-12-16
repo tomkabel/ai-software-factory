@@ -20,5 +20,6 @@
     "factory/"
   ],
   "maxDiffLines": 400,
-  "supervisedCanary": null
+  "supervisedCanary": null,
+  "pullRequests": null
 }

@@ -7,6 +7,11 @@ disable-model-invocation: true
 
 # Reject $ARGUMENTS
 
+If `data.policy.pullRequests` is set (ADR 007) and the ticket's run record has a
+`pr` event without a later `pr-decision`, tell the user to close that PR with a
+comment instead and stop: `factory pr-sync` records the rejection, and a
+`kaizen: <improvement>` comment line becomes the kaizen item.
+
 The first argument is the ticket id. The remaining text is the rejection
 reason. Add a separate, actionable factory improvement that addresses the
 cause; do not restate the rejection reason as the kaizen item.
