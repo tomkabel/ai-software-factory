@@ -94,6 +94,8 @@ This checkpoint records partial implementation only. Milestone 3a is **not compl
 
 ## Follow-up checkpoint — 2026-12-16
 
+Historical snapshot; the current continuation below supersedes its authority-provider status and signed-receipt requirement.
+
 Implementation continued in disposable clone `/tmp/factory-3a-proof`, based on `f244a88`, with `node_modules` linked read-only to the operating checkout for validation. Focused results below are not qualification of 3a.
 
 ### Changes completed
@@ -116,11 +118,13 @@ Implementation continued in disposable clone `/tmp/factory-3a-proof`, based on `
 - Registration handover compares the supplied reconciled head to the target checkout, but does not independently verify old-coordinator reconciliation. There is no complete run supervisor binding station launches, external owner identity, child identities, handoff, continuation and cancellation. Public lifecycle controls still need authority and ownership restrictions.
 - This recovery work is local coordinator state recovery; it is not the history/projection reconciliation specified by 3b/3c. Those formats remain intentionally out of scope for this milestone.
 - The no-code mutation audit also found direct spec-writer writes and reject-skill `factory/kaizen.md` edits outside the CLI. The run skill is now gated before these can be requested by the normal flow, but those paths need a typed coordinator-backed writer before 3a can be qualified.
-- The exact remaining blocker is a supported local authority assembly/provider plus an authorized ingest/execution path and signed checkpoint receipt. Until available, the smallest safe next step is to implement that provider boundary, then repeat the independent-clone and run-lifecycle proof matrix in disposable clones. Keep run and listener disabled in the meantime.
+- Historical conclusion, superseded by the current continuation below: the remaining blocker was described as a local authority provider and signed checkpoint receipt. The authoritative operating `PLAN.md` §3a requires a committed, one-use two-party handover record and explicitly does not require signatures. The provider is now present in this candidate; its proof remains incomplete.
 
 Tiltrank was read but not invoked: ADR 004 prescribes one local coordinator and explicitly rejects a distributed lease, so no open architectural alternative was ranked. No files were staged, committed or pushed; no operating-checkout writer was activated. The initial unrelated dirty files were preserved.
 
 ## Follow-up checkpoint — 2026-12-16 (disposable-clone continuation)
+
+Historical snapshot; the provider-integration and signed-receipt claims in this checkpoint are superseded by the current continuation below.
 
 Implementation and validation ran only in `/tmp/factory-3a-continuation.5iKGSm`, cloned from the operating checkout with its tracked working diff applied. The operating checkout's coordinator was not registered or activated. This checkpoint improves local fencing and closes direct-write skill paths; it does **not** qualify or complete milestone 3a.
 
@@ -150,3 +154,56 @@ Milestone 3a remains **incomplete**. The two independent reviews agree on the re
 A bounded `be-ambitious` pass chose Altitude and Depth: the outcome is a usable, proven one-authority boundary, judged by the disposable-clone/worktree race and recovery matrix plus `npm run check`; no additional product scope or alternate architecture was introduced. ADR 004 fixes the architecture, so Tiltrank had no open architectural choice to rank. The P1 baseline remains recorded at `test/factory/report-baseline.md`; the legacy `set` command was not retired.
 
 The next executable unit is to finish the host-local authority-provider integration and its independent-clone handover proof in a disposable clone. Keep all writers and live dispatch disabled in the operating checkout until provider routing, supervisor ownership, authorized ingest and the required receipt have passing evidence.
+
+## Current continuation checkpoint — 2026-12-16
+
+The acceptance source is `/home/tomkabel/Documents/ai-software-factory/PLAN.md` §3a. It requires an explicit, committed, one-use two-party handover record; it explicitly requires no signature. The earlier signed-checkpoint-receipt statement above is superseded. Real Claude Code station supervision belongs to 5a/5c; use scripted children for 3a proofs and keep run and listener disabled.
+
+### Current source state
+
+- The candidate contains a host-local typed authority provider and routes coordinator registration, reads, release and acceptance through it. The authority checkpoint records the published `HEAD` and `factory/` tree and checks them before mutation. The release record binds source and target identities, generations, checkpoint, head/tree, policy digest, idle state and a one-use nonce.
+- The source includes guarded spec and kaizen writes, authority-side checkpoint checks, process identity and child tracking, writer/recovery locks, and two-party release/accept commands. The ADR addendum records the explicit host-local authority pointer decision required to route same-origin clones. Regression tests cover linked-worktree reservation, independent-clone snapshot reads and self-election rejection, merged foreign `factory/` state, foreign history with unchanged `factory/`, direct shell and scripted edits, local and provider lock publication interruption, dead-lock recovery, boot-change handling, suspended-owner recovery, and handover cases.
+- A new reservation is rejected while an operation remains in the handoff slot (`reserveOperation` in `coordinator.ts`); its regression assertion passed in the bounded coordinator run.
+- The authority checkpoint now rejects any changed `HEAD`, even when the `factory/` tree happens to match. This blocks imported history until explicit reconciliation. A regression for foreign non-factory history passed.
+
+### Current validation
+
+`batch-slice -- npm run check` passed on the current candidate: typecheck, import graph (30 source files, 68 resolved edges, zero cycles), and **101/101 unit tests**. `batch.slice` reported `MemoryPeak=6848856064`. Focused provider lock/handover cases passed **2/2**, including originless old-writer refusal and authority routing from the target clone after removing the old clone's origin. The suspended-owner case passed after replacing a flaky `/proc/<pid>/environ` polling loop with process-state polling. An earlier intermediate focused run had obsolete recovery fixtures fail under the `/proc` process scan; those fixtures were removed or updated after the end-to-end supervisor proof exercised real dead-parent/live-child and competing recovery. The candidate check passes, but a passing suite alone does not qualify the full §3a proof matrix.
+
+### Remaining 3a proof gaps
+
+The remaining §3a work is an auditable proof-matrix record, not another broad test run. Map each exact acceptance case to a reproducible command and retained output: pre-fix negative controls; current independent-clone rejection; linked-worktree race; long gate and stale-reply behavior; elapsed-time-only non-takeover; all handover failure cases and valid acceptance; authority-side edit/merge blocking with unchanged recorded tree; lock crash boundaries and competing recoverers; no partial projection after injected failure. Some current tests cover these behaviors (including stale revision, suspended supervisor, dead parent/live tagged child, competing recovery, handover, shell/script changes and lock interruption), but not every item is independently asserted or reported in a consolidated throwaway-clone proof. Run that matrix with controlled fixtures, capture the exact commands and results, and verify the negative controls against the pre-fix baseline before calling 3a complete.
+
+Milestone 3a remains **incomplete**. No operating checkout was activated; nothing was staged, committed or pushed. Live run and listener remain disabled.
+
+## Final continuation evidence — 2026-12-16
+
+**Current status:** 3a implementation and its disposable-clone proof matrix are complete for the planned supervised path. The implementation is integrated in the operating working tree, whose coordinator remains unregistered and inactive. Run and listener stay disabled until later supervised-run qualification. Real Claude Code station binding is explicitly deferred to 5a/5c.
+
+The acceptance source remains `PLAN.md` §3a. It calls for an explicit two-party handover receipt bound to repository identity, generations, history, factory tree, policy and a one-use nonce; it explicitly does not require a signature for this single-operator, one-host scope. Real Claude Code station execution remains deferred to 5a/5c. The operating checkout remains inactive.
+
+### Defects closed in the disposable candidate
+
+- The authority provider now derives its persistent state root from the operating-system account home (`os.userInfo().homedir`) and ignores process-specific `HOME` and `XDG_STATE_HOME`. A clone test runs with different override values and still routes to the same authority.
+- Handover can return to a previously designated checkout. Release binds the target to its prior instance ID when present; acceptance advances that idle registration to the next generation. The round-trip test accepts A → B → A, verifies the stale B cannot write, and verifies the reactivated A can.
+- Failed projection commits roll back the intended worktree and index changes when `HEAD` has not advanced. An injected Git failure asserts the ticket/run projections, index, head and operation slot remain unchanged.
+- Recovery proof waits while the supervisor is suspended before retrying; continuation increments the generation and rejects the prior generation's completion.
+
+### Proof matrix
+
+| Requirement | Reproducible evidence | Result |
+|---|---|---|
+| Pre-fix negative controls | `batch-slice -- node --no-warnings=ExperimentalWarning test/factory/3a-negative-controls.ts /tmp/factory-3a-negative-baseline/plugin/plugins/factory/bin/factory` | On baseline `f244a88`, transient reservations recover immediately; empty writer lock and stale recovery lock wedge; independent clones have separate state paths, both self-register and both reserve. |
+| Shared checkout and linked worker ownership | `test/factory/coordinator.test.ts` racing two CLI reservations; `test/factory/ownership-proof.test.ts` racing coordinator and linked worktree | Exactly one reservation succeeds; worker writes are rejected; both read the same operation ID and source revision. |
+| Independent clone reads and self-election | `test/factory/ownership-proof.test.ts` independent clone and host-local provider cases | Unregistered reads are snapshots; same-origin reads route to the designated revision despite different environment overrides; another clone cannot self-register or reserve. |
+| Active gate, stale result and recovery | `test/factory/ownership-proof.test.ts` suspended supervisor case; `test/factory/coordinator.test.ts` operation fence case | Busy persists after elapsed time; live suspended owner blocks recovery; a dead parent with a live tagged child blocks recovery; competing recovery yields one success; resumed generation rejects stale completion. |
+| Handover | `test/factory/ownership-proof.test.ts` host-local provider case | Self-target, busy release, wrong target, stale non-ancestor, replay and stale writer are rejected; valid handover and return to a prior checkout succeed. Receipt binds committed release parent, factory tree, policy and nonce. |
+| Authority-side discrepancy checks | `test/factory/ownership-proof.test.ts` direct/script edits and imported foreign history cases | Shell and script edits, merged foreign factory state, and imported non-factory history block the next mutation without advancing the recorded checkpoint. |
+| Lock and publication failure | `test/factory/ownership-proof.test.ts` writer/provider lock and failed projection commit cases | Pre-link process death leaves no lock; dead-owner recovery works and live/unknown owners block; failed projection commit leaves no partial worktree, index or history publication. |
+
+### Final validation
+
+- `batch-slice -- npm run check` passed in the disposable clone and again after integrating the same files into the operating working tree: typecheck, import graph (30 source files, 68 resolved edges, zero cycles), and **102/102 unit tests**. `batch.slice` reported `MemoryPeak=6848856064`.
+- Ownership, provider, handback, rollback and lifecycle cases all passed in the final full suite. `git diff --check` passed.
+- The baseline negative-control run completed with all four expected defect demonstrations.
+- The validated implementation is now in the operating working tree, but no `.git/factory-coordinator` state directory exists and the checkout was not registered or activated. No run dispatch, listener poll, staging, commit, or push occurred. This evidence does not qualify real Claude Code station supervision or later 3b/5a/5c cutover work.
