@@ -23,3 +23,21 @@ factory/evidence/*
 /graphify-out/
 /.code-review-graph/
 /.mcp.json
+
+# Session runtime artifacts from plan-review and review hooks
+/.claude/plan-review/
+/.claude/reviews/
+
+# Generated CI output
+/ci-results/
+
+# Local agent and vector databases
+/agentdb.rvf
+/agentdb.rvf.lock
+/ruvector.db
+
+# Local tool ignore files and untracked docs
+/.code-review-graphignore
+/.graphifyignore
+/AGENTS.md
+/3a-blocker-solutions-research-prompt.md
