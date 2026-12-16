@@ -239,6 +239,32 @@ test("protected files match exactly and protected directories match only on a pa
   assert.ok(!result.reasons.some((reason) => reason.includes("plugins-old")));
 });
 
+test("alwaysEscalate globs anchor to the full path and keep * inside one directory", (context) => {
+  const repo = new DiffRepo();
+  context.after(() => repo.dispose());
+  repo.candidate();
+  const paths = [
+    "src/lib/x/a.server.ts", "src/lib/x/d/a.server.ts", "src/lib/x/a.ts",
+    "docker-compose.yml", "docker-compose.prod.yml", "deploy/docker-compose.yml",
+    "src/lib/x/answer-check.ts", "docs/LISA_3_K.xlsx", "docs/LISA_4_K.xlsx",
+  ];
+  for (const path of paths) repo.write(path, "fixture\n");
+  repo.commit("exercise globs");
+
+  const result = inspectChanges(repo.root, "main", "candidate", testPolicy({
+    alwaysEscalate: ["src/lib/x/**/*.server.ts", "docker-compose*.yml", "src/lib/x/answer-*.ts", "docs/LISA_3_*"],
+  }));
+  expectEscalation(result);
+  const hit = (path: string) => result.reasons.includes(`touches protected path ${path}`);
+  for (const path of ["src/lib/x/a.server.ts", "src/lib/x/d/a.server.ts", "docker-compose.yml",
+    "docker-compose.prod.yml", "src/lib/x/answer-check.ts", "docs/LISA_3_K.xlsx"]) {
+    assert.ok(hit(path), `${path} should match`);
+  }
+  for (const path of ["src/lib/x/a.ts", "deploy/docker-compose.yml", "docs/LISA_4_K.xlsx"]) {
+    assert.ok(!hit(path), `${path} should not match`);
+  }
+});
+
 test("400 changed lines are allowed and 401 changed lines escalate", (context) => {
   const atLimit = new DiffRepo();
   const overLimit = new DiffRepo();

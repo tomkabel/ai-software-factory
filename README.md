@@ -597,7 +597,7 @@ Linked worktrees use the primary checkout's policy; see [the CLI contract](plugi
 | `editChecks` | `*.ts`: `tsc`, `*.js` and `*.mjs`: `node --check` | Per-file checks run after every edit, keyed by glob. `{file}` is replaced with the edited path. Keep them fast. |
 | `migrations.path` | `migrations/` | Where schema migrations live. Leave out `migrations` if your project has none. |
 | `migrations.destructive` | `\b(DROP\|RENAME\|DELETE)\b` | A regular expression. A new migration that matches it goes to a person. |
-| `alwaysEscalate` | `.claude/`, `.claude-plugin/`, `plugins/`, `factory/`, `package.json`, `package-lock.json` | Path prefixes that always go to a person |
+| `alwaysEscalate` | `.claude/`, `.claude-plugin/`, `plugins/`, `factory/`, `package.json`, `package-lock.json` | Exact paths, `dir/` prefixes or globs (`*`, `?`, `**/`, `**`; anchored to the repo-relative path) that always go to a person |
 | `maxDiffLines` | `400` | Diffs larger than this go to a person |
 
 For comparison, a small Python project with a `Makefile`, Alembic

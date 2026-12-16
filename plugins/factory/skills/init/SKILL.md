@@ -85,7 +85,10 @@ config.
 
 ## 3. Decide what a person must see
 
-- **alwaysEscalate**: path prefixes where a wrong merge is expensive: auth,
+- **alwaysEscalate**: exact paths, `dir/` prefixes and globs (`*` and `?` stay inside
+  one path segment; `**/` spans zero or more directories; `**` matches any
+  characters; anchored to the full repo-relative path, e.g.
+  `src/lib/**/*.server.ts`, `docker-compose*.yml`) where a wrong merge is expensive: auth,
   billing, infrastructure, CI config (`.github/`), dependency manifests and
   lockfiles, plus `.claude/` and `factory/` so the line can't change its own
   rules. Look at the actual tree and use real paths.

@@ -242,3 +242,15 @@ test("dry runs leave records, HEAD, index and pending reconciliation markers unc
   assert.equal(repo.git("rev-parse", "HEAD"), head);
   assert.equal(repo.git("status", "--porcelain"), beforeStatus);
 });
+
+test("alwaysEscalate accepts globs and still rejects paths that leave the repository", (context) => {
+  const repo = new FactoryRepo();
+  context.after(() => repo.dispose());
+  const globs = ["src/lib/x/**/*.server.ts", "docker-compose*.yml", "docs/LISA_3_*", "a?.txt"];
+  editPolicy(repo, { alwaysEscalate: [".claude/", "package.json", ...globs] });
+  assert.deepEqual(config(repo).policy.alwaysEscalate, [".claude/", "package.json", ...globs]);
+  editPolicy(repo, { alwaysEscalate: ["src/**/../x.ts"] });
+  const rejected = repo.cli(["config", "--json"]);
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /alwaysEscalate/);
+});

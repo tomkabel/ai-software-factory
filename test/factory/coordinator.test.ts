@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { authorityProviderPaths } from "../../plugins/factory/scripts/authority-provider.ts";
 import { coordinatorPaths, handoffOperation, readActiveOperation, registerCoordinator, registerOperationChild,
   requestCancellation, reserveOperation, resumeOperation, unregisterOperationChild, updateOperation,
   validateCoordinator, withWriterLock } from "../../plugins/factory/scripts/coordinator.ts";
@@ -119,7 +122,7 @@ test("registration lives in Git common dir rather than tracked checkout state", 
   context.after(() => repo.dispose());
   const common = commonDir(repo);
   const register = repo.cli(["coordinator-register", "--re-register", "--reconciled-head", repo.git("rev-parse", "HEAD"), "--json"]);
-  assert.equal(register.status, 0, register.stderr);
+  assert.equal(register.status, 0, register.stderr + register.stdout);
   const path = coordinatorPaths(common).registration;
   assert.ok(path.startsWith(`${common}/`));
   assert.equal(readFileSync(path, "utf8").includes(repo.root), true);
@@ -167,4 +170,40 @@ test("recovery refuses an active writer", (context) => {
   const liveWriter = repo.cli(["operation-recover"]);
   assert.equal(liveWriter.status, 3);
   assert.match(liveWriter.stderr, /writer lock owner is alive/);
+});
+
+test("a submodule checkout registers and writes, and its linked worktree stays a worker", (context) => {
+  const source = new FactoryRepo();
+  const superRoot = mkdtempSync(join(tmpdir(), "factory-superproject-"));
+  context.after(() => { source.dispose(); rmSync(superRoot, { recursive: true, force: true }); });
+  const git = (cwd: string, ...args: string[]) => {
+    const result = spawnSync("git", ["-c", "protocol.file.allow=always", ...args], { cwd, env: source.env, encoding: "utf8" });
+    assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+    return result.stdout.trim();
+  };
+  git(superRoot, "init", "-q", "-b", "main");
+  git(superRoot, "submodule", "add", "-q", source.root, "sub");
+  const sub = join(superRoot, "sub");
+  assert.match(readFileSync(join(sub, ".git"), "utf8"), /^gitdir: \.\.\/\.git\/modules\/sub/);
+  const origin = `https://example.invalid/acme/factory-${randomUUID()}.git`;
+  git(sub, "remote", "set-url", "origin", origin);
+  const providerPaths = authorityProviderPaths(origin);
+  context.after(() => { rmSync(providerPaths.record, { force: true }); rmSync(providerPaths.lock, { force: true }); });
+  assert.match(git(sub, "worktree", "list", "--porcelain").split("\n")[0]!, /\.git\/modules\/sub$/);
+
+  const register = source.cli(["coordinator-register", "--json"], undefined, { cwd: sub });
+  assert.equal(register.status, 0, register.stderr + register.stdout);
+  assert.ok(register.stdout.includes(realpathSync(sub)), register.stdout);
+  const status = source.cli(["coordinator-status", "--json"], undefined, { cwd: sub });
+  assert.equal(status.status, 0, status.stderr);
+  const write = source.cli(["set", "T-002", "approved", "submodule write"], undefined, { cwd: sub });
+  assert.equal(write.status, 0, write.stderr);
+  assert.match(readFileSync(join(sub, "factory/tickets/T-002.md"), "utf8"), /status: approved/);
+
+  const worker = join(superRoot, "sub-worker");
+  git(sub, "worktree", "add", "-qb", "worker", worker);
+  const rejected = source.cli(["set", "T-003", "approved", "worker write"], undefined, { cwd: worker });
+  assert.notEqual(rejected.status, 0, "a linked worktree of the submodule must not write");
+  assert.match(rejected.stderr, /writes must run there|not the coordinator|coordinator/i);
+  assert.match(readFileSync(join(sub, "factory/tickets/T-003.md"), "utf8"), /status: ready/);
 });
