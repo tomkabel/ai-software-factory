@@ -105,6 +105,12 @@ test("policy validation rejects malformed fields and accepts only ignored coordi
     [{ supervisedCanary: { enabled: true, maxBudgetUsd: 5 } }, /supervisedCanary.stopAt/],
     [{ supervisedCanary: { enabled: true, maxBudgetUsd: 5, stopAt: "approved", autoMerge: true } }, /supervisedCanary.autoMerge is not supported/],
     [{ supervisedCanary: true }, /supervisedCanary must be an object/],
+    [{ pullRequests: true }, /pullRequests must be an object/],
+    [{ pullRequests: { branchPrefix: "factory/" } }, /pullRequests.remote/],
+    [{ pullRequests: { remote: "bad remote", branchPrefix: "factory/" } }, /pullRequests.remote must be a Git remote name/],
+    [{ pullRequests: { remote: "origin" } }, /pullRequests.branchPrefix/],
+    [{ pullRequests: { remote: "origin", branchPrefix: "bad..prefix/" } }, /pullRequests.branchPrefix must form valid Git branch names/],
+    [{ pullRequests: { remote: "origin", branchPrefix: "factory/", autoMerge: true } }, /pullRequests.autoMerge is not supported/],
   ] as const) {
     repo.write(path, baseline);
     editPolicy(repo, patch);
@@ -130,6 +136,22 @@ test("policy validation rejects malformed fields and accepts only ignored coordi
   assert.match(repo.cli(["config"]).stderr, /local config.commands.check/);
   repo.write(local, '{"commands":{},"maxRounds":99}');
   assert.match(repo.cli(["config"]).stderr, /local config.maxRounds is not supported/);
+});
+
+test("pullRequests is absent by default, joins the digest only when set, and null equals absent", (context) => {
+  const repo = new FactoryRepo();
+  context.after(() => repo.dispose());
+  const path = "factory/config.json";
+  const baseline = readFileSync(join(repo.root, path), "utf8");
+  const absent = config(repo);
+  assert.equal(Object.hasOwn(absent.policy, "pullRequests"), false, "an unset key must not change existing digests");
+  editPolicy(repo, { pullRequests: null });
+  assert.equal(config(repo).policyDigest, absent.policyDigest);
+  repo.write(path, baseline);
+  editPolicy(repo, { pullRequests: { remote: "origin", branchPrefix: "factory/" } });
+  const enabled = config(repo);
+  assert.deepEqual(enabled.policy.pullRequests, { remote: "origin", branchPrefix: "factory/" });
+  assert.notEqual(enabled.policyDigest, absent.policyDigest);
 });
 
 test("supervisedCanary defaults to null, joins the policy digest, and null equals absent", (context) => {

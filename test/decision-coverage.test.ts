@@ -73,6 +73,16 @@ test("decision coverage rejects threshold drift and missing coordinator evidence
   assert.throws(() => readDecision("missing-coordinator-decision.md"), /ENOENT/);
 });
 
+test("the pull request review gate is documented and ships disabled", () => {
+  const decision = readDecision("007-pull-request-review-gate.md");
+  for (const term of ["`pullRequests`", "`pr-sync`", "Merge", "Close", "`kaizen:", "`review:"]) {
+    assert.ok(decision.includes(term), `007 must describe ${term}`);
+  }
+  const template = JSON.parse(readFileSync(path.join(repoRoot, "plugins/factory/templates/config.json"), "utf8"));
+  assert.ok(Object.hasOwn(template, "pullRequests"), "the template must list pullRequests");
+  assert.equal(template.pullRequests, null, "the template ships the PR gate disabled");
+});
+
 test("the supervised canary opt-in is documented and ships disabled", () => {
   const decision = readDecision("006-supervised-canary.md");
   assert.ok(decision.includes("`supervisedCanary`"), "006 must name the supervisedCanary key");

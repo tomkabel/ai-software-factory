@@ -14,6 +14,25 @@ test("accepts the documented build, evaluation and approval event shapes", () =>
   });
 });
 
+test("accepts the ADR 007 pull request events, with reviewMinutes optional", () => {
+  const head = "c".repeat(40);
+  assert.deepEqual(parseLogEvent("pr", `{"number":4,"url":"https://x/pull/4","branch":"factory/T-004","head":"${head}"}`), {
+    number: 4, url: "https://x/pull/4", branch: "factory/T-004", head,
+  });
+  const decision = { number: 4, decision: "MERGED", by: "reviewer", head, latencyMinutes: 0, reason: "merged on GitHub" };
+  assert.deepEqual(parseLogEvent("pr-decision", JSON.stringify(decision)), decision);
+  assert.deepEqual(parseLogEvent("pr-decision", JSON.stringify({ ...decision, reviewMinutes: 12 })), { ...decision, reviewMinutes: 12 });
+  for (const [stage, payload, message] of [
+    ["pr", { number: 4, url: "u", branch: "b", head: "abc" }, /"head" must be a full commit id/],
+    ["pr-decision", { ...decision, decision: "APPROVED" }, /"decision" must be one of MERGED, CLOSED/],
+    ["pr-decision", { ...decision, latencyMinutes: -1 }, /"latencyMinutes" must be a non-negative integer/],
+    ["pr-decision", { ...decision, reviewMinutes: 1.5 }, /"reviewMinutes" must be a non-negative integer/],
+    ["pr-decision", { number: 4, decision: "CLOSED", by: "x", head, latencyMinutes: 1 }, /missing required field "reason"/],
+  ] as const) {
+    assert.throws(() => parseLogEvent(stage, JSON.stringify(payload)), message);
+  }
+});
+
 test("rejects unknown and internal stages", () => {
   for (const stage of ["unknown", "status", "merge"]) {
     assert.throws(() => parseLogEvent(stage, "{}"), new RegExp(`unsupported log stage.*${stage}`));

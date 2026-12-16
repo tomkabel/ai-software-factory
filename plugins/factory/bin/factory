@@ -2,4 +2,8 @@
 # The factory CLI. On PATH for Claude's Bash tool while the plugin is enabled.
 # Run it from inside the repository the factory works on.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [ "${1-}" = pr-sync ]; then
+  shift
+  exec node --no-warnings=ExperimentalWarning "$here/../scripts/pr-sync.ts" "$@"
+fi
 exec node --no-warnings=ExperimentalWarning "$here/../scripts/cli.ts" "$@"

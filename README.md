@@ -363,6 +363,18 @@ Read the branch diff and the evidence screenshot, then run
 `/factory:approve <id>` or `/factory:reject <id> <reason>`. Rejection reasons are worth writing carefully, because they become
 improvements to the factory.
 
+### Reviewing on GitHub instead (pull requests)
+
+Add `"pullRequests": {"remote": "origin", "branchPrefix": "factory/"}` to
+`factory/config.json` and run `factory pr-sync` after each line run (or on a timer).
+It opens a pull request for every ticket waiting on a person, with the request, spec,
+evaluator and approver verdicts and any hard escalation rules in the description.
+Merge the PR to accept it; close it to reject it, and your last comment becomes the
+reason. A `kaizen: <improvement>` comment line files a kaizen item, and `review: 15m`
+records how long your review took. The next `pr-sync` brings the GitHub merge through
+`factory merge`, so the merge checks and the ledger stay the same. Needs an
+authenticated `gh`. See `docs/decisions/007-pull-request-review-gate.md`.
+
 ### Improving the factory (kaizen)
 
 [`factory/kaizen.md`](factory/kaizen.md) is the backlog for the factory
