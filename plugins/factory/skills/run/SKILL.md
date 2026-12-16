@@ -7,15 +7,37 @@ disable-model-invocation: true
 
 # The factory line
 
-Live dispatch remains disabled until the coordinator ownership protocol has
-passed its disposable-clone qualification. Do not start stations or run the
-listener as part of this checkout's 3a rehearsal.
+Live dispatch is disabled unless the repository has opted into the supervised
+canary (ADR 006, `docs/decisions/006-supervised-canary.md`). Run
+`factory config --json` and require `contractVersion: 1`. Canary mode is on only
+when `data.policy.supervisedCanary.enabled === true`; the canary is off when it is
+`null` or missing.
 
-Unless this is a `--dry-run`, **stop here**: do not select tickets, write specs,
-or mutate factory state. The cross-clone authority and execution recovery proof
-is incomplete. Report `factory coordinator-status --json` and direct the
-operator to `docs/handoffs/3a-implementation-handoff.md`. The live workflow below
-is a retained reference only; it is not authorized until qualification passes.
+Unless this is a `--dry-run` or canary mode is on, **stop here**: do not select
+tickets, write specs, mutate factory state, start stations or run the listener.
+Report `factory coordinator-status --json` and direct the operator to
+`docs/handoffs/3a-implementation-handoff.md`. The live workflow below is a
+retained reference only; it is not authorized until qualification passes.
+
+## Canary mode
+
+In canary mode, before anything else require `data.sessionPolicyPinned: true`,
+`data.snapshot: false`, and `factory coordinator-status --json` showing
+`data.activeOperation: null` and `data.handoffs: []`. Otherwise stop and report.
+Then these rules replace the matching steps below:
+
+- Run one ticket per session. Stop after it reaches `approved` or `needs-human`.
+- Never call `operation-begin` or `operation-resume`. Never hold an operation
+  across tool calls. The only operation is the one `operation-exec` owns while
+  its child runs.
+- Use only these write commands: `operation-exec` (step 3), `set`, `log`,
+  `commit-ledger` (where the steps say so). No `human-approve`, no
+  `merge`, no `operation-*` other than `operation-exec`, and no push.
+- Station model tiers stay as installed (ADR 003).
+- Spend is capped outside the factory by the operator's `claude -p
+  --max-budget-usd` wrapper (`data.policy.supervisedCanary.maxBudgetUsd`). If a
+  station reports a budget or turn limit stop, `set <id> needs-human "<why>"`.
+- Stop at `approved`: step 6 ends the run and step 7 is replaced as written there.
 
 You are the line supervisor. You never write product code yourself. You move
 tickets between stations, hand each station exactly what it needs, record
@@ -64,13 +86,21 @@ Run `factory preflight --json`. If it fails, print the problems and stop.
 For every picked ticket, launch a `factory:spec-writer` subagent in the same message
 so they run in parallel. Prompt: `Return the draft spec for <id> without writing files.`
 The supervisor must publish the draft through the coordinator before advancing
-the ticket. That command does not yet exist; do not publish it directly.
+the ticket.
+- Canary mode: for each ticket run
+  `factory operation-exec --json -- factory spec-accept <id> --json --content "<draft>"`.
+  `spec-accept` reads the operation token that `operation-exec` exports to its
+  child, requires the ticket to be `ready`, validates the draft and commits it
+  itself. Do this before any `set <id> specced`. Run tickets one at a time.
+- Otherwise that command is not yet usable from this skill; do not publish it directly.
+
 Then for each ticket:
 - If the spec says "Needs human: yes", run `set <id> needs-human "<reason>"` and drop it.
 - Otherwise run `set <id> specced`.
 
-Commit the specs so every worktree starts with them:
-`factory commit-ledger "factory: specs for <ids>"`
+Outside canary mode, commit the specs so every worktree starts with them:
+`factory commit-ledger "factory: specs for <ids>"`. In canary mode skip this;
+`spec-accept` already committed the spec.
 
 ### 4. Build station (parallel)
 Run `set <id> building` for each ticket, then launch one `factory:builder` subagent per
@@ -106,12 +136,20 @@ On FAIL:
 
 ### 6. Approval gate
 For each PASS, launch a `factory:approver` with the ticket id, branch, spec path, verdict and policy digest.
-Record: `log <id> approve '{"decision":"MERGE|ESCALATE","reason":"<reason>"}'`
-- ESCALATE: `set <id> needs-human "<reason>"`.
-- MERGE: `set <id> approved`.
+Run `factory escalation-check <branch> --json` yourself and read `data.mustEscalate`
+and its reasons; the approver's decision never overrides it.
+Record: `log <id> approve '{"decision":"MERGE|ESCALATE","reason":"<reason>","mustEscalate":<true|false>}'`
+- MERGE and `mustEscalate` false: `set <id> approved`.
+- Otherwise: `set <id> needs-human "<reason>"`; if `mustEscalate` is true and the
+  approver said MERGE, use `"escalation-check: <reasons>"`.
 
 ### 7. Merge queue (one at a time)
-Merge approved tickets one by one, never in parallel:
+**Canary mode: do not merge.** Print, for each `approved` ticket, exactly:
+`<id> approved; human: factory human-approve <id> <branch> "<reason>" && factory merge <id> <branch>`
+and go to step 8. The human accepts every merge. `human-approve` records the
+candidate commit, base and policy digest; `merge` recomputes policy before merging.
+
+Otherwise merge approved tickets one by one, never in parallel:
 `factory merge <id> <branch>`
 - exit 0: merged.
 - exit 3 with `result: "conflict"` (Git merge conflict):
@@ -124,13 +162,13 @@ Merge approved tickets one by one, never in parallel:
 ### 8. Close out
 Run `factory commit-ledger "factory: run finished"`, then
 `factory board`. Finish with one line per ticket:
-`<id>  merged | needs human: <reason>`.
+`<id>  merged | approved, awaiting human merge | needs human: <reason>`.
 
 ## Rules of the line
 
 - You are the only writer of `factory/tickets/` and `factory/runs/`, and only through the CLI.
 - Never edit product code. If something needs fixing, it goes back through a builder.
 - Never skip the evaluator. The builder does not grade its own work.
-- Never merge without an approver MERGE or a human `/factory:approve`.
+- Never merge without an approver MERGE or a human `/factory:approve`. In canary mode never merge at all.
 - When unsure, stop the line: set the ticket to `needs-human` with a reason. A
   stopped ticket costs a few minutes of a person's time. A wrong merge costs more.

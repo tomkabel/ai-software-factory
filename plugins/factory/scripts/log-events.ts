@@ -1,11 +1,11 @@
 type PublicLogStage = "build" | "evaluate" | "approve";
 
-type FieldKind = "positive integer" | "non-empty string";
+type FieldKind = "positive integer" | "non-empty string" | "boolean";
 
 const EVENT_SHAPES: Record<PublicLogStage, Record<string, FieldKind | readonly string[]>> = {
   build: { round: "positive integer", branch: "non-empty string", worktree: "non-empty string" },
   evaluate: { round: "positive integer", verdict: ["PASS", "FAIL"], feedback: "non-empty string" },
-  approve: { decision: ["MERGE", "ESCALATE"], reason: "non-empty string" },
+  approve: { decision: ["MERGE", "ESCALATE"], reason: "non-empty string", mustEscalate: "boolean" },
 };
 
 function invalid(stage: string, message: string): never {
@@ -24,6 +24,11 @@ function validateField(stage: string, name: string, value: unknown, kind: FieldK
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
       invalid(stage, `"${name}" must be a positive integer`);
     }
+    return;
+  }
+
+  if (kind === "boolean") {
+    if (typeof value !== "boolean") invalid(stage, `"${name}" must be a boolean`);
     return;
   }
 

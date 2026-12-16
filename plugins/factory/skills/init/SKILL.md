@@ -6,12 +6,35 @@ disable-model-invocation: true
 
 # Set up the factory in this repository
 
-During milestone 3a, initialization is read-only. Report the registered
-coordinator or its expected location with `factory coordinator-status --json`.
-If the CLI cannot read a pre-install repository, report that no coordinator
-could be resolved. Do not run setup, checks, `factory add`, or any writes or
-registration from this skill. The steps below are reference only until a
-coordinator-backed setup path is qualified.
+During milestone 3a, initialization is read-only unless `$ARGUMENTS` contains
+`--supervised-canary` (ADR 006, `docs/decisions/006-supervised-canary.md`).
+Without it, report the registered coordinator or its expected location with
+`factory coordinator-status --json`. If the CLI cannot read a pre-install
+repository, report that no coordinator could be resolved. Do not run setup,
+checks, `factory add`, or any writes or registration. The steps below are
+reference only.
+
+With `--supervised-canary`, run steps 1-6 below for one repository the operator
+has chosen to opt in, with these changes:
+
+- Keep `supervisedCanary: null` in `factory/config.json`. Tell the operator to
+  set `{"enabled": true, "maxBudgetUsd": <n>, "stopAt": "approved"}` by hand and
+  commit it. Never set it yourself.
+- Disposable clones only: remove `origin` (`git remote remove origin`) before
+  registering. A coordinator cannot remove it later, and with no origin the
+  clone skips cross-clone authority.
+- `factory/` must be committed before registration. After the setup commit
+  (step 6), run `factory coordinator-register --json` once, then `factory add`
+  for the starters (step 5), then `factory preflight --json`. Registration
+  comes first because `add` needs a registered coordinator.
+- Never run `coordinator-release`, `coordinator-accept`, `--re-register`, or
+  any `operation-*` command.
+
+With `--dry-run` (alone or with `--supervised-canary`), do steps 1-3 and then
+print the full planned diff: the exact `factory/config.json`, every file created
+or changed in step 4, the starter tickets, the commit message, and, for a
+canary setup, the `coordinator-register` command. Write nothing, run no
+registration, ask no questions, and stop.
 
 The factory only works if every station can run the project's checks with one
 command each. This skill finds those commands, records them, and creates the
@@ -76,7 +99,8 @@ config.
 ## 4. Show the plan, then write it
 
 Show the user, in one message, the config you are about to write and every
-file you will create or change. Ask once for confirmation, then:
+file you will create or change. Ask once for confirmation (in `--dry-run`, stop
+here instead), then:
 
 1. Write `factory/config.json`, starting from `templates/config.json`.
 2. Create `factory/tickets/`, `factory/specs/`, `factory/runs/` and

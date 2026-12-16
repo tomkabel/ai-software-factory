@@ -43,3 +43,21 @@ test("station model tiers and workflow decisions remain documented", () => {
   readDecision("004-coordinator.md");
   readDecision("005-merge-and-ci.md");
 });
+
+test("the supervised canary opt-in is documented and ships disabled", () => {
+  const decision = readDecision("006-supervised-canary.md");
+  assert.ok(decision.includes("`supervisedCanary`"), "006 must name the supervisedCanary key");
+  for (const configPath of configs) {
+    const config = JSON.parse(readFileSync(path.join(repoRoot, configPath), "utf8"));
+    if (configPath.startsWith("plugins/")) {
+      assert.ok(Object.hasOwn(config, "supervisedCanary"), `${configPath} must list supervisedCanary`);
+    }
+    const canary = config.supervisedCanary ?? null;
+    if (canary === null) continue;
+    assert.equal(canary.stopAt, "approved", `${configPath}: supervisedCanary.stopAt`);
+    assert.ok(decision.includes("`stopAt`") || decision.includes('"stopAt": "approved"'),
+      `${configPath}: 006 must describe stopAt`);
+  }
+  assert.equal(JSON.parse(readFileSync(path.join(repoRoot, "plugins/factory/templates/config.json"), "utf8")).supervisedCanary, null,
+    "the template must ship supervisedCanary: null");
+});

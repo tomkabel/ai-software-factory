@@ -932,6 +932,14 @@ function dispatch(): void {
     usage("--nonce and --checkpoint are only supported by coordinator-accept");
   }
   const typedWrite = ["spec-accept", "kaizen-add"].includes(command);
+  // Inside `operation-exec` the CLI exports the operation token to its child; use it when no flags were given.
+  // verifyOperationOwner still requires the caller to be the owner or its direct child.
+  if (typedWrite && !values["operation-id"] && !values.generation && !values.revision
+    && process.env.FACTORY_OPERATION_ID && process.env.FACTORY_OPERATION_GENERATION && process.env.FACTORY_OPERATION_REVISION) {
+    values["operation-id"] = process.env.FACTORY_OPERATION_ID;
+    values.generation = process.env.FACTORY_OPERATION_GENERATION;
+    values.revision = process.env.FACTORY_OPERATION_REVISION;
+  }
   if (jsonOutput && write && !dryRun && !controlWrite && !typedWrite) usage("--json is supported for reads and coordinator controls only");
   if (["operation-handoff", "operation-resume", "operation-cancel", "operation-finish",
     "operation-child-register", "operation-child-unregister"].includes(command)

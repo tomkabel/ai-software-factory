@@ -19,5 +19,6 @@
     ".claude/",
     "factory/"
   ],
-  "maxDiffLines": 400
+  "maxDiffLines": 400,
+  "supervisedCanary": null
 }
