@@ -17,6 +17,7 @@ const testPolicy = (overrides: Partial<Policy> = {}): Policy => ({
   alwaysEscalate: [],
   migrations: null,
   models: { "spec-writer": "sonnet", builder: "sonnet", evaluator: "sonnet", approver: "sonnet" },
+  supervisedCanary: null,
   ...overrides,
 });
 

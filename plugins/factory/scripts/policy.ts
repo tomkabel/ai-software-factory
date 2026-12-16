@@ -22,6 +22,7 @@ export interface Policy {
   alwaysEscalate: string[];
   migrations: { path: string; destructive: string } | null;
   models: Models;
+  supervisedCanary: { enabled: true; maxBudgetUsd: number; stopAt: "approved" } | null;
 }
 
 function readGit(cwd: string, ...args: string[]): string {
@@ -186,7 +187,7 @@ export function loadPolicy(root: string, expected?: string) {
   const path = join(root, "factory/config.json");
   if (!existsSync(path)) throw new FactoryError(`${path} not found. Run /factory:init in the coordinator checkout first.`);
   const fields = record(readConfig(root, path), "config", [
-    "defaultBranch", "maxParallel", "maxRounds", "maxDiffLines", "commands", "editChecks", "alwaysEscalate", "migrations", "models",
+    "defaultBranch", "maxParallel", "maxRounds", "maxDiffLines", "commands", "editChecks", "alwaysEscalate", "migrations", "models", "supervisedCanary",
   ]);
   const defaultBranch = text(fields.defaultBranch, "defaultBranch");
   try {
@@ -229,10 +230,20 @@ export function loadPolicy(root: string, expected?: string) {
     }
     migrations = { path, destructive };
   }
+  let supervisedCanary: Policy["supervisedCanary"] = null;
+  if (fields.supervisedCanary !== undefined && fields.supervisedCanary !== null) {
+    const canary = record(fields.supervisedCanary, "supervisedCanary", ["enabled", "maxBudgetUsd", "stopAt"]);
+    if (canary.enabled !== true) throw new FactoryError("supervisedCanary.enabled must be true; use null to disable");
+    if (typeof canary.maxBudgetUsd !== "number" || !Number.isFinite(canary.maxBudgetUsd) || canary.maxBudgetUsd <= 0) {
+      throw new FactoryError("supervisedCanary.maxBudgetUsd must be a finite number greater than 0");
+    }
+    if (canary.stopAt !== "approved") throw new FactoryError('supervisedCanary.stopAt must be "approved"');
+    supervisedCanary = { enabled: true, maxBudgetUsd: canary.maxBudgetUsd, stopAt: "approved" };
+  }
   const policy: Policy = {
     defaultBranch, commands, editChecks, alwaysEscalate, migrations, models: agentModels(root, fields.models),
     maxParallel: limit(fields.maxParallel, "maxParallel"), maxRounds: limit(fields.maxRounds, "maxRounds"),
-    maxDiffLines: limit(fields.maxDiffLines, "maxDiffLines"),
+    maxDiffLines: limit(fields.maxDiffLines, "maxDiffLines"), supervisedCanary,
   };
   if (hasOverride) warnings.push(`using coordinator command overrides from ${overridePath}`);
   const digest = `sha256:${createHash("sha256").update(canonical(policy)).digest("hex")}`;
