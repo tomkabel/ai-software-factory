@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
-import { readRegistration } from "./coordinator.ts";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { designatedCheckoutFor, readRegistration } from "./coordinator.ts";
 import { FactoryError, gitEnv } from "./factory-error.ts";
 
 export { FactoryError, gitEnv };
@@ -37,7 +37,19 @@ function checkout(directory: string): { root: string; common: string } {
   return { root, common };
 }
 
-export function resolveContext(options: { root?: string; file?: string; cwd?: string; allowUnregistered?: boolean } = {}) {
+function hasLocalOrigin(root: string): boolean {
+  try {
+    const origin = readGit(root, "config", "--get", "remote.origin.url").trim();
+    return isAbsolute(origin) || /^(?:\.\.?\/|file:\/\/)/.test(origin)
+      || Boolean(origin && !origin.includes(":"));
+  } catch (error) {
+    if ((error as { status?: number }).status === 1) return false;
+    throw error;
+  }
+}
+
+export function resolveContext(options: { root?: string; file?: string; cwd?: string; allowUnregistered?: boolean;
+  handoverAcceptance?: boolean } = {}) {
   const cwd = options.cwd ?? process.cwd();
   const configured = [options.root, process.env.FACTORY_ROOT].filter((root): root is string => root !== undefined)
     .map((root) => {
@@ -62,17 +74,30 @@ export function resolveContext(options: { root?: string; file?: string; cwd?: st
   if (ambient && selected.common !== ambient.common) {
     throw new FactoryError(`conflicting repositories: ${selected.root} and cwd ${ambient.root}`, 3);
   }
-  const registration = readRegistration(selected.common);
-  if (!registration && !options.allowUnregistered) {
-    throw new FactoryError(`coordinator is not registered; explicitly register the designated checkout under ${selected.common}`, 3);
+  const localRegistration = readRegistration(selected.common);
+  const authority = options.handoverAcceptance || (!localRegistration && hasLocalOrigin(selected.root))
+    ? undefined : designatedCheckoutFor(selected.root);
+  const source = authority ? checkout(authority.checkout) : selected;
+  if (authority && (source.root !== authority.checkout || source.common !== authority.commonDir)) {
+    throw new FactoryError("designated authority checkout changed during context resolution", 3);
   }
-  const coordinator = registration ? checkout(registration.checkout) : selected;
-  if (coordinator.common !== selected.common) throw new FactoryError("registered coordinator has a different Git identity", 3);
+  const registration = readRegistration(source.common);
+  if (!registration && !options.allowUnregistered) {
+    throw new FactoryError(`coordinator is not registered; explicitly register the designated checkout under ${source.common}`, 3);
+  }
+  if (authority && (!registration || registration.commonDir !== authority.commonDir
+    || registration.checkout !== authority.checkout || registration.branch !== authority.branch
+    || registration.generation !== authority.generation)) {
+    throw new FactoryError(`missing or conflicting registration at designated authority ${authority.checkout}`, 3);
+  }
+  const coordinator = registration ? checkout(registration.checkout) : source;
+  if (coordinator.common !== source.common) throw new FactoryError("registered coordinator has a different Git identity", 3);
   return {
     checkoutRoot: selected.root,
     cwdRoot: ambient?.root,
     coordinatorRoot: coordinator.root,
     commonDir: coordinator.common,
+    authority,
     registration,
     sourceRevision: readGit(coordinator.root, "rev-parse", "HEAD").trim(),
     editedPath: file === undefined ? undefined : relative(selected.root, file),

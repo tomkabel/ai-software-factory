@@ -15,11 +15,19 @@ function replaceField(raw: string, key: string, value: string): string {
   return raw.replace(new RegExp(`^${key}: [^\\r\\n]*`, "m"), `${key}: ${value}`);
 }
 
+function reconcileFixture(repo: FactoryRepo, paths: string[]): void {
+  repo.git("add", "--", ...paths);
+  repo.git("commit", "-qm", "install projection fixture");
+  const result = repo.cli(["coordinator-register", "--re-register", "--reconciled-head", repo.git("rev-parse", "HEAD")]);
+  assert.equal(result.status, 0, result.stderr);
+}
+
 test("all twelve existing tickets round trip through a status edit without other changes", (context) => {
   const repo = new FactoryRepo();
   context.after(() => repo.dispose());
   const ids = Array.from({ length: 12 }, (_, index) => `T-${String(index + 1).padStart(3, "0")}`);
   for (const id of ids) repo.write(ticketPath(id), readFileSync(new URL(`${id}.md`, originalTickets), "utf8"));
+  reconcileFixture(repo, ["factory/tickets"]);
   for (const id of ids) {
     const raw = readTicket(repo, id);
     const [, originalStatus] = raw.match(/^status: (\S+)$/m)!;
@@ -38,12 +46,13 @@ test("P3 keeps reordered and unknown front matter, whitespace and original line 
   const raw = "---\r\nowner: alice\r\npriority: 3\n# keep this\r\nstatus:\tready \t\r\ntype: feature\r\n" +
     "id: T-002\r\ntitle: Café: a title\r\nextra-key:   leave it  \r\n---\r\n\r\nBody text  \n---\r\nNo final newline";
   repo.write(ticketPath("T-002"), raw);
+  reconcileFixture(repo, [ticketPath("T-002")]);
   const result = repo.cli(["set", "T-002", "specced"]);
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(readFileSync(join(repo.root, ticketPath("T-002"))), Buffer.from(raw.replace("\tready", "\tspecced")));
 });
 
-test("a successful merge updates status on the candidate's ticket bytes", (context) => {
+test("a product candidate cannot merge edits to coordinator ticket bytes", (context) => {
   const repo = new FactoryRepo();
   context.after(() => repo.dispose());
   repo.git("checkout", "-qb", "candidate");
@@ -53,10 +62,14 @@ test("a successful merge updates status on the candidate's ticket bytes", (conte
   repo.git("checkout", "-q", "main");
   const approval = repo.cli(["set", "T-002", "approved", "fixture approval"]);
   assert.equal(approval.status, 0, approval.stderr);
+  const revision = repo.git("rev-parse", "HEAD");
+  const checkpoint = repo.git("rev-parse", "HEAD:factory");
   const result = repo.cli(["merge", "T-002", "candidate"]);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(JSON.parse(result.stdout).result, "merged");
-  assert.equal(readTicket(repo, "T-002"), replaceField(candidate, "status", "merged"));
+  assert.equal(result.status, 3, result.stderr);
+  assert.match(result.stderr, /candidate changes coordinator-owned factory\//);
+  assert.equal(repo.git("rev-parse", "HEAD"), revision);
+  assert.equal(repo.git("rev-parse", "HEAD:factory"), checkpoint);
+  assert.doesNotMatch(readTicket(repo, "T-002"), /owner: alice/);
 });
 
 test("next and board explain blocked tickets without changing the next JSON contract", (context) => {
@@ -82,6 +95,7 @@ test("P5 rejects missing, self and cyclic dependencies with their actual chains"
   ]) {
     const invalid = replaceField(raw, "depends_on", `[${dependency}]`);
     repo.write(ticketPath("T-002"), invalid);
+    reconcileFixture(repo, [ticketPath("T-002")]);
     for (const args of [["next", "8"], ["board"], ["set", "T-002", "specced"]]) {
       const result = repo.cli(args);
       assert.equal(result.status, 1, `${args.join(" ")}: ${result.stdout}`);
@@ -109,12 +123,14 @@ test("invalid ticket fields and CLI edits leave ticket and run records untouched
     [replaceField(raw, "depends_on", "[T-001,, T-003]"), /depends_on must contain ticket IDs/],
   ] as const) {
     repo.write(ticketPath("T-002"), invalid);
+    reconcileFixture(repo, [ticketPath("T-002")]);
     const result = repo.cli(["set", "T-002", "specced"]);
     assert.equal(result.status, 1, result.stdout);
     assert.match(result.stderr, message);
     assert.equal(readTicket(repo, "T-002"), invalid);
   }
   repo.write(ticketPath("T-002"), raw);
+  reconcileFixture(repo, [ticketPath("T-002")]);
   const badStatus = repo.cli(["set", "T-002", "done"]);
   assert.equal(badStatus.status, 2, badStatus.stdout);
   assert.equal(readTicket(repo, "T-002"), raw);
@@ -136,6 +152,9 @@ test("intake supports dependency and fixes links, and lints tracked files with e
   repo.write("public/js/status.js", "export {};\n");
   repo.git("add", "public/js/status.js");
   repo.git("commit", "-qm", "tracked browser code");
+  const reconciledHead = repo.git("rev-parse", "HEAD");
+  const registration = repo.cli(["coordinator-register", "--re-register", "--reconciled-head", reconciledHead]);
+  assert.equal(registration.status, 0, registration.stderr);
   const add = repo.cli(["add", "--title", "Fix labels", "--type", "fix", "--fixes", "T-001",
     "--depends-on", "T-001", "--depends-on", "T-002", "--new-file", "public/js/new.js",
     "--body", "Edit `public/js/status.js` and work.txt, add `public/js/new.js`, and remove public/app.js and missing.txt. `GET /api/statuses`."]);

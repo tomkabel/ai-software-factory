@@ -31,7 +31,7 @@ test("factory CLI smoke: real entry point and broken CLI negative control", (t) 
 test("operation-cancel records a request without releasing the active slot", (t) => {
   const repo = new FactoryRepo();
   t.after(() => repo.dispose());
-  const begun = repo.cli(["operation-begin", "--json"]);
+  const begun = repo.cli(["operation-begin", "--supervisor-pid", String(process.pid), "--json"]);
   assert.equal(begun.status, 0, begun.stderr);
   const operation = JSON.parse(begun.stdout).data.operation;
   const cancelled = repo.cli(["operation-cancel", "--operation-id", operation.operationId,
@@ -138,6 +138,7 @@ test("merge conflict exits 3 and records the failure", (t) => {
   repo.git("checkout", "-q", "main");
   repo.write("work.txt", "main\n");
   repo.git("commit", "-qam", "main change");
+  success(repo, "coordinator-register", "--re-register", "--reconciled-head", repo.git("rev-parse", "HEAD"));
   success(repo, "set", "T-002", "approved", "fixture approval");
   const result = repo.cli(["merge", "T-002", "feature"]);
   assert.equal(result.status, 3, result.stderr);
@@ -215,6 +216,7 @@ test("escalation-check and merge share policy and require commit-pinned human ap
   repo.write("factory/config.json", `${JSON.stringify(config, null, 2)}\n`);
   repo.git("add", "factory/config.json");
   repo.git("commit", "-qm", "protect factory configuration");
+  success(repo, "coordinator-register", "--re-register", "--reconciled-head", repo.git("rev-parse", "HEAD"));
   repo.git("checkout", "-qb", "feature");
   repo.write("plugins/factory/change.ts", "export {};\n");
   repo.git("add", "plugins/factory/change.ts");

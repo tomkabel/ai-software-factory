@@ -13,7 +13,7 @@ export class FactoryRepo {
   readonly root = mkdtempSync(join(tmpdir(), "factory-characterization-"));
   readonly env: NodeJS.ProcessEnv;
 
-  constructor(check = "true") {
+  constructor(check = "true", registrationExecutable = pluginCli) {
     this.env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(GIT_|FACTORY_|CLAUDE_)/.test(key)));
     Object.assign(this.env, {
       HOME: join(this.root, "home"), XDG_CONFIG_HOME: join(this.root, "home", ".config"),
@@ -45,7 +45,7 @@ export class FactoryRepo {
     this.write("work.txt", "base\n");
     this.git("add", ".");
     this.git("commit", "-qm", "fixture baseline");
-    const registered = this.cli(["coordinator-register", "--json"]);
+    const registered = this.cli(["coordinator-register", "--json"], registrationExecutable);
     if (registered.status !== 0) throw new Error(`factory coordinator registration failed: ${registered.stderr}`);
   }
 

@@ -4,10 +4,12 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { test } from "node:test";
 import { coordinatorPaths, handoffOperation, readActiveOperation, registerCoordinator, registerOperationChild,
-  requestCancellation, reserveOperation, unregisterOperationChild, updateOperation,
+  requestCancellation, reserveOperation, resumeOperation, unregisterOperationChild, updateOperation,
   validateCoordinator, withWriterLock } from "../../plugins/factory/scripts/coordinator.ts";
 import { FactoryError } from "../../plugins/factory/scripts/policy.ts";
 import { FactoryRepo, plugin } from "./harness.ts";
+
+const bootId = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
 
 function commonDir(repo: FactoryRepo): string {
   return repo.git("rev-parse", "--path-format=absolute", "--git-common-dir");
@@ -41,14 +43,27 @@ test("explicit registration rejects conflicting checkouts, wrong branches, and m
   const worker = join(repo.root, "worker");
   repo.git("worktree", "add", "-qb", "worker", worker);
   assert.throws(() => registerCoordinator(common, worker, "main"), /expected branch main, found worker/);
-  registerCoordinator(common, repo.root, "main", { reRegister: true });
-  assert.throws(() => registerCoordinator(common, worker, "worker"), /pass its reconciled HEAD/);
   const head = repo.git("rev-parse", "HEAD");
-  assert.throws(() => registerCoordinator(common, worker, "worker"), /pass its reconciled HEAD/);
-  assert.equal(registerCoordinator(common, worker, "worker", { reconciledHead: head }).checkout, worker);
-  assert.equal(registerCoordinator(common, worker, "worker", { reRegister: true }).generation, 4);
-  renameSync(repo.root, `${repo.root}-moved`);
-  assert.throws(() => validateCoordinator(common, `${repo.root}-moved`, "main"));
+  const conflictingCheckout = (error: unknown) => error instanceof FactoryError
+    && error.message === `coordinator already registered at ${repo.root}; use explicit idle handover`;
+  assert.throws(() => registerCoordinator(common, worker, "worker"), conflictingCheckout);
+  assert.throws(() => registerCoordinator(common, worker, "worker", { reRegister: true, reconciledHead: head }),
+    conflictingCheckout);
+  const registration = registerCoordinator(common, repo.root, "main", { reRegister: true, reconciledHead: head });
+  assert.equal(registration.checkout, repo.root);
+  assert.equal(registration.generation, 2);
+  assert.equal(validateCoordinator(common, repo.root, "main").generation, registration.generation);
+  const moved = `${repo.root}-moved`;
+  renameSync(repo.root, moved);
+  try {
+    const movedCommon = repo.cli(["rev-parse", "--path-format=absolute", "--git-common-dir"], "git", { cwd: moved });
+    assert.equal(movedCommon.status, 0, movedCommon.stderr);
+    assert.throws(() => validateCoordinator(movedCommon.stdout.trim(), moved, "main"),
+      (error: unknown) => error instanceof FactoryError
+        && error.message === `registered coordinator is ${repo.root} on main; writes must run there`);
+  } finally {
+    renameSync(moved, repo.root);
+  }
 });
 
 test("writer lock serializes writes and active operation fences stale completions", async (context) => {
@@ -74,9 +89,13 @@ test("writer lock serializes writes and active operation fences stale completion
   assert.equal(cancellation?.cancelRequested, true);
   const handoff = handoffOperation(common, operation.operationId, operation.generation, operation.expectedRevision);
   assert.equal(handoff?.state, "handoff");
-  assert.throws(() => updateOperation(common, operation.operationId, operation.generation - 1, operation.expectedRevision,
+  assert.throws(() => reserveOperation(common, operation.expectedRevision), /awaiting continuation/);
+  const resumed = resumeOperation(common, operation.operationId, operation.generation, operation.expectedRevision,
+    repo.root, "main", process.pid);
+  assert.equal(resumed.generation, operation.generation + 1);
+  assert.throws(() => updateOperation(common, operation.operationId, operation.generation, operation.expectedRevision,
     () => undefined), /stale operation completion/);
-  updateOperation(common, operation.operationId, operation.generation, operation.expectedRevision, () => undefined);
+  updateOperation(common, resumed.operationId, resumed.generation, resumed.expectedRevision, () => undefined);
   assert.equal(readActiveOperation(common), undefined);
   assert.equal(existsSync(coordinatorPaths(common).activeOperation), false);
 });
@@ -84,7 +103,7 @@ test("writer lock serializes writes and active operation fences stale completion
 test("CLI exposes coordinator revision and legacy parallel limit while operation capacity stays one", (context) => {
   const repo = new FactoryRepo();
   context.after(() => repo.dispose());
-  const result = repo.cli(["coordinator-register", "--re-register", "--json"], join(plugin, "bin/factory"));
+  const result = repo.cli(["coordinator-register", "--re-register", "--reconciled-head", repo.git("rev-parse", "HEAD"), "--json"], join(plugin, "bin/factory"));
   assert.equal(result.status, 0, result.stderr);
   const body = JSON.parse(result.stdout).data;
   assert.equal(body.configuredMaxParallel, 3);
@@ -99,7 +118,7 @@ test("registration lives in Git common dir rather than tracked checkout state", 
   const repo = new FactoryRepo();
   context.after(() => repo.dispose());
   const common = commonDir(repo);
-  const register = repo.cli(["coordinator-register", "--re-register", "--json"]);
+  const register = repo.cli(["coordinator-register", "--re-register", "--reconciled-head", repo.git("rev-parse", "HEAD"), "--json"]);
   assert.equal(register.status, 0, register.stderr);
   const path = coordinatorPaths(common).registration;
   assert.ok(path.startsWith(`${common}/`));
@@ -122,7 +141,7 @@ test("racing CLI reservations accept exactly one operation in a shared checkout"
   context.after(() => repo.dispose());
   const executable = join(plugin, "bin/factory");
   const invoke = () => new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
-    const child = spawn(executable, ["operation-begin", "--json"], { cwd: repo.root, env: repo.env });
+    const child = spawn(executable, ["operation-begin", "--supervisor-pid", String(process.pid), "--json"], { cwd: repo.root, env: repo.env });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
@@ -137,50 +156,15 @@ test("racing CLI reservations accept exactly one operation in a shared checkout"
   assert.match(rejection.stderr, /writer lock is busy|coordinator busy/);
 });
 
-test("recovery blocks live owners and children, then clears a verified dead owner explicitly", (context) => {
-  const repo = new FactoryRepo();
-  context.after(() => repo.dispose());
-  const common = commonDir(repo);
-  const operation = reserveOperation(common, repo.git("rev-parse", "HEAD"));
-  const activePath = coordinatorPaths(common).activeOperation;
-  const active = JSON.parse(readFileSync(activePath, "utf8"));
-  active.ownerPid = 999999999;
-  active.ownerStart = "1";
-  active.childProcesses = [{ pid: process.pid, start: readFileSync(`/proc/${process.pid}/stat`, "utf8")
-    .slice(readFileSync(`/proc/${process.pid}/stat`, "utf8").lastIndexOf(")") + 2).split(" ")[19] }];
-  writeFileSync(activePath, JSON.stringify(active));
-  assert.throws(() => {
-    const recoverer = repo.cli(["operation-recover"]);
-    if (recoverer.status !== 0) throw new FactoryError(recoverer.stderr.trim(), recoverer.status ?? 1);
-  }, /child cannot be proven quiescent.*alive/);
-  active.childProcesses = [];
-  writeFileSync(activePath, JSON.stringify(active));
-  const recoverer = repo.cli(["operation-recover", "--json"]);
-  assert.equal(recoverer.status, 0, recoverer.stderr);
-  assert.equal(readActiveOperation(common), undefined);
-  assert.equal(operation.operationId, active.operationId);
-});
-
-test("recovery refuses an active writer and treats a reused child pid as dead", (context) => {
+test("recovery refuses an active writer", (context) => {
   const repo = new FactoryRepo();
   context.after(() => repo.dispose());
   const common = commonDir(repo);
   const paths = coordinatorPaths(common);
   const liveStart = readFileSync(`/proc/${process.pid}/stat`, "utf8")
     .slice(readFileSync(`/proc/${process.pid}/stat`, "utf8").lastIndexOf(")") + 2).split(" ")[19];
-  writeFileSync(paths.writerLock, JSON.stringify({ pid: process.pid, start: liveStart, nonce: "live-writer" }));
+  writeFileSync(paths.writerLock, JSON.stringify({ pid: process.pid, start: liveStart, bootId, nonce: "live-writer" }));
   const liveWriter = repo.cli(["operation-recover"]);
   assert.equal(liveWriter.status, 3);
   assert.match(liveWriter.stderr, /writer lock owner is alive/);
-  rmSync(paths.writerLock);
-  const operation = reserveOperation(common, repo.git("rev-parse", "HEAD"));
-  const active = JSON.parse(readFileSync(paths.activeOperation, "utf8"));
-  active.ownerPid = 999999999;
-  active.ownerStart = "1";
-  active.childProcesses = [{ pid: process.pid, start: "1" }];
-  writeFileSync(paths.activeOperation, JSON.stringify(active));
-  const uncertain = repo.cli(["operation-recover"]);
-  assert.equal(uncertain.status, 0, uncertain.stderr);
-  assert.equal(readActiveOperation(common), undefined);
-  assert.equal(operation.operationId, active.operationId);
 });

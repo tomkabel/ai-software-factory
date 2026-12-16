@@ -14,8 +14,11 @@ agent can check without asking you.
 
 1. Read `factory/tickets/<id>.md`, `CLAUDE.md`, and the code the ticket touches.
 2. Return the full spec in your reply using the template below. Use the
-   `Needs human` section to signal whether it can proceed. Only the coordinator
-   may publish the spec; returning a draft does not change ticket state.
+   `Needs human` section to signal whether it can proceed. Return bare Markdown
+   without a code fence or commentary; do not create a draft file or publish it.
+   The supervisor accepts the exact returned content with
+   `factory spec-accept <id> --content "<draft>"` and a current coordinator
+   operation token before changing ticket state.
 
 ## Template
 
