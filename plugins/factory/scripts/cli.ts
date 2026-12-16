@@ -24,8 +24,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { FactoryError, gitEnv, loadPolicy, reconciliation, resolveContext, type Policy } from "./policy.ts";
-import { coordinatorPaths, readActiveOperation, readRegistration, registerCoordinator, reserveOperation,
-  handoffOperation, recoverOperation, requestCancellation, resumeOperation, updateOperation, validateCoordinator,
+import { advanceOperationRevisionUnderLock, coordinatorPaths, readActiveOperation, readRegistration, registerCoordinator, reserveOperation,
+  handoffOperation, recoverOperation, registerOperationChild, requestCancellation, resumeOperation,
+  unregisterOperationChild, updateOperation, validateCoordinator,
   withWriterLock } from "./coordinator.ts";
 import { inspectChanges } from "./git-changes.ts";
 import { census, type CensusInputRow, type CostClassification, type CensusRunEvent } from "./census.ts";
@@ -50,7 +51,8 @@ const warnings: string[] = [];
 const TERMINAL: Status[] = ["merged", "rejected"];
 const READS = ["config", "preflight", "board", "next", "show", "escalation-check", "report", "coordinator-status"];
 const WRITES = ["set", "add", "log", "human-approve", "merge", "commit-ledger", "coordinator-register",
-  "operation-begin", "operation-handoff", "operation-resume", "operation-cancel", "operation-finish", "operation-recover"];
+  "operation-begin", "operation-handoff", "operation-resume", "operation-cancel", "operation-finish",
+  "operation-recover", "operation-child-register", "operation-child-unregister"];
 
 interface RunEvent {
   at: string;
@@ -348,7 +350,8 @@ function humanApprove(id: string, branch: string, reason: string): void {
   console.log(`${id}: explicitly approved by human`);
 }
 
-function merge(id: string, branch: string): void {
+function merge(id: string, branch: string,
+  token?: { "operation-id"?: string; generation?: string; revision?: string }): void {
   if (branch.startsWith("-")) usage("merge expects a branch or commit");
   const t = getTicket(id);
   const candidate = git(["rev-parse", "--verify", "--end-of-options", `${branch}^{commit}`]).out;
@@ -373,8 +376,19 @@ function merge(id: string, branch: string): void {
   }
   const current = git(["branch", "--show-current"]).out;
   if (current !== config.defaultBranch) fail(`merge must run on ${config.defaultBranch}, not ${current}`);
-  const operation = reserveOperation(context.commonDir, context.sourceRevision);
-  commitLedger(`factory: ledger before merging ${id}`);
+  const fence = { checkout: ROOT, expectedBranch: config.defaultBranch };
+  const existing = readActiveOperation(context.commonDir);
+  if (existing && (existing.operationId !== token?.["operation-id"] || existing.generation !== Number(token?.generation)
+    || existing.expectedRevision !== token?.revision || git(["rev-parse", "HEAD"]).out !== token.revision)) {
+    throw new FactoryError(`coordinator busy with operation ${existing.operationId}; matching operation identity and revision are required`, 3);
+  }
+  let operation = existing
+    ? updateOperation(context.commonDir, existing.operationId, existing.generation, existing.expectedRevision,
+      (active) => active, fence)!
+    : reserveOperation(context.commonDir, context.sourceRevision, fence);
+  const operationToken = () => ({ "operation-id": operation.operationId, generation: String(operation.generation), revision: operation.expectedRevision });
+  guardedWrite(() => commitLedger(`factory: ledger before merging ${id}`), operationToken());
+  operation = readActiveOperation(context.commonDir)!;
   const dirty = dirtyOutsideFactory();
   if (dirty.length) fail(`main checkout has uncommitted changes: ${dirty.join(", ")}`);
 
@@ -387,11 +401,15 @@ function merge(id: string, branch: string): void {
   }
   if (!attempt.ok) {
     git(["merge", "--abort"], { allowFail: true });
-    appendEvent(t, "merge", { result: "conflict", branch });
-    commitLedger(`factory: ${id} merge conflict`);
+    guardedWrite(() => {
+      appendEvent(t, "merge", { result: "conflict", branch });
+      commitLedger(`factory: ${id} merge conflict`);
+    }, operationToken());
     console.error(`factory: ${id} merge conflict: ${attempt.out.split("\n").slice(-5).join("\n")}`);
     output({ id, result: "conflict" });
-    updateOperation(context.commonDir, operation.operationId, operation.generation, operation.expectedRevision, () => undefined);
+    operation = readActiveOperation(context.commonDir)!;
+    updateOperation(context.commonDir, operation.operationId, operation.generation, operation.expectedRevision,
+      (active) => existing ? active : undefined, { ...fence, headRevision: git(["rev-parse", "HEAD"]).out });
     process.exitCode = 3;
     return;
   }
@@ -408,20 +426,31 @@ function merge(id: string, branch: string): void {
     const out = err instanceof TicketError ? err.message
       : [String((err as { stdout?: Buffer }).stdout ?? ""), String((err as { stderr?: Buffer }).stderr ?? "")]
         .join("\n").split("\n").slice(-15).join("\n").trim();
-    appendEvent(t, "merge", { result: "checks-failed", branch });
-    commitLedger(`factory: ${id} failed checks after merge`);
+    guardedWrite(() => {
+      appendEvent(t, "merge", { result: "checks-failed", branch });
+      commitLedger(`factory: ${id} failed checks after merge`);
+    }, operationToken());
     console.error(`factory: ${id} checks failed${out ? `:\n${out}` : ""}`);
     output({ id, result: "checks-failed" });
-    updateOperation(context.commonDir, operation.operationId, operation.generation, operation.expectedRevision, () => undefined);
+    operation = readActiveOperation(context.commonDir)!;
+    updateOperation(context.commonDir, operation.operationId, operation.generation, operation.expectedRevision,
+      (active) => existing ? active : undefined, { ...fence, headRevision: git(["rev-parse", "HEAD"]).out });
     process.exitCode = 4;
     return;
   }
 
   git(["commit", "--no-verify", "-m", `factory: merge ${id} ${mergedTicket.title}`]);
-  saveStatus(mergedTicket, "merged");
-  appendEvent(mergedTicket, "merge", { result: "merged", branch, commit: git(["rev-parse", "--short", "HEAD"]).out });
-  commitLedger(`factory: ${id} merged`);
-  updateOperation(context.commonDir, operation.operationId, operation.generation, operation.expectedRevision, () => undefined);
+  const mergeRevision = git(["rev-parse", "HEAD"]).out;
+  operation = updateOperation(context.commonDir, operation.operationId, operation.generation, operation.expectedRevision,
+    (active) => ({ ...active, expectedRevision: mergeRevision }), { ...fence, headRevision: mergeRevision })!;
+  guardedWrite(() => {
+    saveStatus(mergedTicket, "merged");
+    appendEvent(mergedTicket, "merge", { result: "merged", branch, commit: git(["rev-parse", "--short", "HEAD"]).out });
+    commitLedger(`factory: ${id} merged`);
+  }, operationToken());
+  operation = readActiveOperation(context.commonDir)!;
+  updateOperation(context.commonDir, operation.operationId, operation.generation, operation.expectedRevision,
+    (active) => existing ? active : undefined, { ...fence, headRevision: git(["rev-parse", "HEAD"]).out });
   console.log(JSON.stringify({ id, result: "merged", branch }));
 }
 
@@ -564,15 +593,31 @@ function preview(command: string, intent: Record<string, unknown>): void {
     policyDigest: effective.digest, pendingReconciliation: pending });
 }
 
-function guardedWrite<T>(action: () => T): T {
+function guardedWrite<T>(action: () => T, token?: { "operation-id"?: string; generation?: string; revision?: string }): T {
   const active = readActiveOperation(context.commonDir);
-  if (active) throw new FactoryError(`coordinator busy with operation ${active.operationId}`, 3);
-  return withWriterLock(context.commonDir, () => {
+  if (active && (!token?.["operation-id"] || !token.generation || !token.revision
+    || active.operationId !== token["operation-id"] || active.generation !== Number(token.generation)
+    || active.expectedRevision !== token.revision)) {
+    throw new FactoryError(`coordinator busy with operation ${active.operationId}; matching operation identity and revision are required`, 3);
+  }
+  if (!active && token?.["operation-id"]) throw new FactoryError("operation token is stale; no matching active operation exists", 3);
+  return withWriterLock(context.commonDir, (owner) => {
     const current = readActiveOperation(context.commonDir);
-    if (current) throw new FactoryError(`coordinator busy with operation ${current.operationId}`, 3);
     const revision = git(["rev-parse", "HEAD"]).out;
-    if (revision !== context.sourceRevision) throw new FactoryError("coordinator HEAD changed; re-read before writing", 3);
-    return action();
+    const expectedRevision = current ? token?.revision : context.sourceRevision;
+    validateCoordinator(context.commonDir, ROOT, config.defaultBranch, expectedRevision);
+    if (current) {
+      if (!token?.["operation-id"] || current.operationId !== token["operation-id"] || current.generation !== Number(token.generation)
+        || current.expectedRevision !== token.revision || revision !== token.revision || expectedRevision !== revision) {
+        throw new FactoryError(`coordinator busy with operation ${current.operationId}; matching operation identity and revision are required`, 3);
+      }
+    } else if (revision !== context.sourceRevision || expectedRevision !== revision) throw new FactoryError("coordinator HEAD changed; re-read before writing", 3);
+    const result = action();
+    if (current) {
+      advanceOperationRevisionUnderLock(context.commonDir, owner, current.operationId, current.generation,
+        current.expectedRevision, git(["rev-parse", "HEAD"]).out, { checkout: ROOT, expectedBranch: config.defaultBranch });
+    }
+    return result;
   });
 }
 
@@ -588,6 +633,7 @@ function dispatch(): void {
     ...addOptions, root: { type: "string" }, file: { type: "string" }, "policy-digest": { type: "string" },
     "as-of": { type: "string" },
     "operation-id": { type: "string" }, generation: { type: "string" }, revision: { type: "string" },
+    "child-pid": { type: "string" },
     "dry-run": { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
     "re-register": { type: "boolean" }, "reconciled-head": { type: "string" },
   } });
@@ -607,12 +653,19 @@ function dispatch(): void {
   dryRun = values["dry-run"] ?? false;
   jsonOutput = values.json ?? false;
   const write = WRITES.includes(command);
-  const controlWrite = ["coordinator-register", "operation-begin", "operation-handoff", "operation-resume", "operation-cancel", "operation-finish", "operation-recover"].includes(command);
+  const controlWrite = ["coordinator-register", "operation-begin", "operation-handoff", "operation-resume", "operation-cancel", "operation-finish", "operation-recover", "operation-child-register", "operation-child-unregister"].includes(command);
   if (jsonOutput && write && !dryRun && !controlWrite) usage("--json is supported for reads and coordinator controls only");
-  if (["operation-handoff", "operation-resume", "operation-cancel", "operation-finish"].includes(command)
+  if (["operation-handoff", "operation-resume", "operation-cancel", "operation-finish",
+    "operation-child-register", "operation-child-unregister"].includes(command)
     && (!values["operation-id"] || !values.generation || !values.revision || !/^\d+$/.test(values.generation)
       || !/^[a-f0-9]{40,64}$/.test(values.revision))) {
     usage(`${command} requires --operation-id, --generation, and a full --revision`);
+  }
+  if (["set", "add", "log", "human-approve", "merge", "commit-ledger"].includes(command)
+    && (values["operation-id"] || values.generation || values.revision)
+    && (!values["operation-id"] || !values.generation || !values.revision || !/^\d+$/.test(values.generation)
+      || !/^[a-f0-9]{40,64}$/.test(values.revision))) {
+    usage(`${command} operation token requires --operation-id, --generation, and a full --revision`);
   }
   const minimum = ({ show: 1, "escalation-check": 1, set: 2, log: 2, "human-approve": 3, merge: 2 } as Record<string, number>)[command] ?? 0;
   const maximum = ({ next: 1, log: 3, set: Infinity, "commit-ledger": Infinity } as Record<string, number>)[command] ?? minimum;
@@ -646,6 +699,7 @@ function dispatch(): void {
     if (pending.length) throw new FactoryError("reconcile pending state in the coordinator before writing", 3);
     if (command !== "coordinator-register") validateCoordinator(context.commonDir, context.checkoutRoot, config.defaultBranch);
   }
+  const coordinatorFence = { checkout: ROOT, expectedBranch: config.defaultBranch };
   switch (command) {
     case "config":
       output({ checkoutRoot: context.checkoutRoot, coordinatorRoot: ROOT, editedPath: context.editedPath ?? null,
@@ -664,25 +718,37 @@ function dispatch(): void {
         effectiveCapacity: 1, configuredMaxParallel: config.maxParallel });
       break;
     case "operation-begin":
-      output({ operation: reserveOperation(context.commonDir, context.sourceRevision) });
+      output({ operation: reserveOperation(context.commonDir, context.sourceRevision, coordinatorFence) });
       break;
     case "operation-handoff":
       output({ operation: handoffOperation(context.commonDir, values["operation-id"]!, Number(values.generation),
-        values.revision!, []) });
+        values.revision!, coordinatorFence) });
       break;
     case "operation-resume":
       output({ operation: resumeOperation(context.commonDir, values["operation-id"]!, Number(values.generation),
-        values.revision!, ROOT) });
+        values.revision!, ROOT, config.defaultBranch) });
       break;
     case "operation-finish":
-      updateOperation(context.commonDir, values["operation-id"]!, Number(values.generation), values.revision!, () => undefined);
+      updateOperation(context.commonDir, values["operation-id"]!, Number(values.generation), values.revision!,
+        () => undefined, coordinatorFence);
       output({ finished: true });
       break;
     case "operation-cancel":
-      output({ operation: requestCancellation(context.commonDir, values["operation-id"]!, Number(values.generation), values.revision!) });
+      output({ operation: requestCancellation(context.commonDir, values["operation-id"]!, Number(values.generation),
+        values.revision!, coordinatorFence) });
+      break;
+    case "operation-child-register":
+      if (!values["child-pid"] || !/^\d+$/.test(values["child-pid"])) usage("operation-child-register requires --child-pid");
+      output({ operation: registerOperationChild(context.commonDir, values["operation-id"]!, Number(values.generation),
+        values.revision!, Number(values["child-pid"]), coordinatorFence) });
+      break;
+    case "operation-child-unregister":
+      if (!values["child-pid"] || !/^\d+$/.test(values["child-pid"])) usage("operation-child-unregister requires --child-pid");
+      output({ operation: unregisterOperationChild(context.commonDir, values["operation-id"]!, Number(values.generation),
+        values.revision!, Number(values["child-pid"]), coordinatorFence) });
       break;
     case "operation-recover":
-      recoverOperation(context.commonDir);
+      recoverOperation(context.commonDir, { ...coordinatorFence, headRevision: context.sourceRevision });
       output({ recovered: true });
       break;
     case "preflight":
@@ -699,30 +765,30 @@ function dispatch(): void {
       break;
     case "set":
       if (dryRun) setStatus(rest[0], rest[1], rest.slice(2).join(" ") || undefined);
-      else guardedWrite(() => setStatus(rest[0], rest[1], rest.slice(2).join(" ") || undefined));
+      else guardedWrite(() => setStatus(rest[0], rest[1], rest.slice(2).join(" ") || undefined), values);
       break;
     case "add":
       if (dryRun) add(values);
-      else guardedWrite(() => add(values));
+      else guardedWrite(() => add(values), values);
       break;
     case "log":
       if (dryRun) log(rest[0], rest[1], rest[2]);
-      else guardedWrite(() => log(rest[0], rest[1], rest[2]));
+      else guardedWrite(() => log(rest[0], rest[1], rest[2]), values);
       break;
     case "human-approve":
       if (dryRun) humanApprove(rest[0], rest[1], rest[2]);
-      else guardedWrite(() => humanApprove(rest[0], rest[1], rest[2]));
+      else guardedWrite(() => humanApprove(rest[0], rest[1], rest[2]), values);
       break;
     case "escalation-check":
       escalationCheck(rest[0]);
       break;
     case "merge":
       if (dryRun) merge(rest[0], rest[1]);
-      else merge(rest[0], rest[1]);
+      else merge(rest[0], rest[1], values);
       break;
     case "commit-ledger":
       if (dryRun) preview(command, { paths: ["factory/"], message: rest.join(" ") || "factory: update ledger" });
-      else guardedWrite(() => console.log(commitLedger(rest.join(" ") || "factory: update ledger") ? "committed" : "nothing to commit"));
+      else guardedWrite(() => console.log(commitLedger(rest.join(" ") || "factory: update ledger") ? "committed" : "nothing to commit"), values);
       break;
     case "report":
       report(values["as-of"]);
