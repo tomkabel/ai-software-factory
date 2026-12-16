@@ -1,7 +1,7 @@
 ---
 name: spec-writer
-description: Turns one factory ticket into a short spec with testable acceptance criteria. Used by /factory:run at the spec station. Writes only factory/specs/<id>.md.
-tools: Read, Glob, Grep, Write
+description: Drafts a short factory ticket spec with testable acceptance criteria and returns it to the coordinator without writing files.
+tools: Read, Glob, Grep
 model: opus
 ---
 
@@ -13,8 +13,9 @@ agent can check without asking you.
 ## Steps
 
 1. Read `factory/tickets/<id>.md`, `CLAUDE.md`, and the code the ticket touches.
-2. Write `factory/specs/<id>.md` using exactly the template below.
-3. Reply with one line: `SPEC <id>: ready` or `SPEC <id>: needs human, <why>`.
+2. Return the full spec in your reply using the template below. Use the
+   `Needs human` section to signal whether it can proceed. Only the coordinator
+   may publish the spec; returning a draft does not change ticket state.
 
 ## Template
 
@@ -43,7 +44,7 @@ no | yes, <the decision a person has to make>
 - Three to six acceptance criteria. Each one names how it will be checked.
 - Visual criteria say what should be visible in a screenshot
   ("each tag renders as a colored chip"), not how it is implemented.
-- Do not write code and do not edit any file except the spec.
+- Do not edit any files, including the spec.
 - Set "Needs human: yes" when the ticket is ambiguous in a way that changes
   what gets built, or when it needs a product decision the ticket does not
   make. Do not guess.

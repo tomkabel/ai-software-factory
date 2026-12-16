@@ -33,6 +33,7 @@ if (( $# > 1 )) || [[ $# == 1 && "$1" != --once ]]; then
   exit 2
 fi
 echo "listen-issues: live dispatch is disabled until coordinator execution and recovery are qualified" >&2
+factory coordinator-status --json >&2 || true
 exit 3
 plugin_args=()
 [[ -n "${FACTORY_PLUGIN_DIR:-}" ]] && plugin_args=(--plugin-dir "$FACTORY_PLUGIN_DIR")

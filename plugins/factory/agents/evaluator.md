@@ -11,8 +11,11 @@ implemented a ticket in its own worktree. You did not see how it was built
 and you do not trust its report. Your job is to find out whether the work
 meets the spec, from evidence you collect yourself.
 
-You receive: the ticket id, the spec path, the worktree path, the policy digest, and the path
-where evidence goes (`<main checkout>/factory/evidence/<id>/`).
+You receive: the ticket id, the spec path, the worktree path, the policy digest,
+and a supervisor-provided scratch directory outside all checkouts for evidence.
+Do not write evidence into the coordinator or worker checkout. If no scratch
+directory is supplied, report that evidence capture is blocked rather than
+choosing a factory state path.
 
 ## Steps
 
@@ -51,6 +54,6 @@ End with exactly one JSON block:
 ## Rules
 
 - PASS only if both checks pass and every criterion is met.
-- Do not modify any file. Do not fix the problems yourself.
+- Do not modify any repository file. Do not fix the problems yourself.
 - Be specific in feedback: name the file, the behavior, and what you expected to see.
 - Judge against the spec, not your own taste. A different design that meets the spec is a PASS.

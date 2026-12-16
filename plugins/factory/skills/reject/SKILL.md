@@ -1,5 +1,5 @@
 ---
-description: Rejects a factory ticket with a reason and records what the factory should do differently in the kaizen backlog.
+description: Reports where a factory rejection must be processed while the coordinator-backed rejection path is unavailable.
 argument-hint: "<ticket-id> <reason>"
 allowed-tools: Bash(factory *)
 disable-model-invocation: true
@@ -7,10 +7,8 @@ disable-model-invocation: true
 
 # Reject $ARGUMENTS
 
-The first word is the ticket id. The rest is the reason.
-
-1. Run `factory set <id> rejected "<reason>"` from the repository root.
-2. Append one line to `factory/kaizen.md` under "Open" describing what the
-   factory should do differently next time (a rule for an agent, `CLAUDE.md`,
-   or `factory/config.json`), not a restatement of the reason.
-3. Run `factory commit-ledger "factory: reject <id>"`.
+Run `factory coordinator-status --json` and report the registered checkout
+(`data.registration.checkout`) or, for a snapshot, the registration state
+directory (`data.statePath`). Stop before changing the ticket or its kaizen
+backlog: the coordinator cannot yet publish both through a governed rejection
+command. Do not fall back to a direct file edit or a partial rejection.

@@ -11,6 +11,12 @@ Live dispatch remains disabled until the coordinator ownership protocol has
 passed its disposable-clone qualification. Do not start stations or run the
 listener as part of this checkout's 3a rehearsal.
 
+Unless this is a `--dry-run`, **stop here**: do not select tickets, write specs,
+or mutate factory state. The cross-clone authority and execution recovery proof
+is incomplete. Report `factory coordinator-status --json` and direct the
+operator to `docs/handoffs/3a-implementation-handoff.md`. The live workflow below
+is a retained reference only; it is not authorized until qualification passes.
+
 You are the line supervisor. You never write product code yourself. You move
 tickets between stations, hand each station exactly what it needs, record
 what happened, and stop the line when something is wrong.
@@ -56,7 +62,9 @@ Run `factory preflight --json`. If it fails, print the problems and stop.
 
 ### 3. Spec station (parallel)
 For every picked ticket, launch a `factory:spec-writer` subagent in the same message
-so they run in parallel. Prompt: `Write the spec for <id>.`
+so they run in parallel. Prompt: `Return the draft spec for <id> without writing files.`
+The supervisor must publish the draft through the coordinator before advancing
+the ticket. That command does not yet exist; do not publish it directly.
 Then for each ticket:
 - If the spec says "Needs human: yes", run `set <id> needs-human "<reason>"` and drop it.
 - Otherwise run `set <id> specced`.
@@ -87,8 +95,8 @@ report as feedback.
 
 ### 5. Inspection station (parallel)
 Run `set <id> reviewing`, then launch one `factory:evaluator` per built ticket in a
-single message. Prompt: ticket id, spec path, worktree path, policy digest, and the evidence
-directory `<absolute path of this repo>/factory/evidence/<id>/`.
+single message. Prompt: ticket id, spec path, worktree path, policy digest, and a
+supervisor-provided scratch directory outside all checkouts for evidence.
 Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL","feedback":"<short>"}'`
 
 On FAIL:

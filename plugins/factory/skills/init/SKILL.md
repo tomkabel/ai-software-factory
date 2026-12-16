@@ -6,6 +6,13 @@ disable-model-invocation: true
 
 # Set up the factory in this repository
 
+During milestone 3a, initialization is read-only. Report the registered
+coordinator or its expected location with `factory coordinator-status --json`.
+If the CLI cannot read a pre-install repository, report that no coordinator
+could be resolved. Do not run setup, checks, `factory add`, or any writes or
+registration from this skill. The steps below are reference only until a
+coordinator-backed setup path is qualified.
+
 The factory only works if every station can run the project's checks with one
 command each. This skill finds those commands, records them, and creates the
 files the line needs. It does not change product code. If the repository
