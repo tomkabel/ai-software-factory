@@ -91,3 +91,62 @@ This checkpoint records partial implementation only. Milestone 3a is **not compl
 - Add independent-clone and linked-worktree races, cross-clone handover reconciliation, stale registration and missing/moved/conflicting registration probes in a reproducible disposable-clone proof. The existing suite does not prove one authority across separate clones or race two linked worktrees.
 - Ensure every listener, hook and skill mutation follows the same ownership boundary, then rehearse recovery without partial/conflicting projections. The live listener and run skill are deliberately blocked until this is complete.
 - Re-run the required proof matrix after those gaps close. Do not infer milestone completion from the passing unit suite; no full 3a qualification matrix was run in this checkpoint.
+
+## Follow-up checkpoint — 2026-12-16
+
+Implementation continued in disposable clone `/tmp/factory-3a-proof`, based on `f244a88`, with `node_modules` linked read-only to the operating checkout for validation. Focused results below are not qualification of 3a.
+
+### Changes completed
+
+- Coordinator process tracking now stores PID plus Linux process start identity for children. Handoff and child removal verify quiescence; recovery treats PID reuse as dead but blocks if process identity cannot be verified. Recovery serializes with writers and rechecks under the writer lock before removing an operation.
+- Operation-token support is wired through guarded CLI writes; linked completion advances its expected revision. The merge path can continue a matching operation token.
+- `/factory:run` now has an explicit fail-closed gate before any ticket selection or station launch. The listener remains executable fail-closed.
+- Updated coordinator regression coverage for child quiescence, dead parent/live child, live writer and PID reuse.
+
+### Validation
+
+- `npm run typecheck -- --pretty false` in the disposable clone: passed.
+- `batch-slice -- node --no-warnings=ExperimentalWarning --test --test-concurrency=1 test/factory/coordinator.test.ts test/factory/policy.test.ts`: passed, 15 tests. `batch.slice` `MemoryPeak=6848856064`.
+- `batch-slice -- npm run check` in the operating checkout: typecheck, import graph (28 source files, 63 resolved edges, zero cycles) and all 88 tests passed. The test harness uses disposable repositories. `batch.slice` `MemoryPeak=6848856064`.
+- `git diff --check`: passed. These checks do not prove cross-clone ownership or full 3a qualification.
+
+### Blocking evidence and next step
+
+- Independent clones have different Git common directories and therefore separate registration/operation files. Both can currently register themselves and reserve work. There is no production authority assembly or shared, typed governed provider to serialize those clones. A local lock cannot prove exclusive ownership across them; adding a distributed lease is outside ADR 004 and §3a.
+- Registration handover compares the supplied reconciled head to the target checkout, but does not independently verify old-coordinator reconciliation. There is no complete run supervisor binding station launches, external owner identity, child identities, handoff, continuation and cancellation. Public lifecycle controls still need authority and ownership restrictions.
+- This recovery work is local coordinator state recovery; it is not the history/projection reconciliation specified by 3b/3c. Those formats remain intentionally out of scope for this milestone.
+- The no-code mutation audit also found direct spec-writer writes and reject-skill `factory/kaizen.md` edits outside the CLI. The run skill is now gated before these can be requested by the normal flow, but those paths need a typed coordinator-backed writer before 3a can be qualified.
+- The exact remaining blocker is a supported local authority assembly/provider plus an authorized ingest/execution path and signed checkpoint receipt. Until available, the smallest safe next step is to implement that provider boundary, then repeat the independent-clone and run-lifecycle proof matrix in disposable clones. Keep run and listener disabled in the meantime.
+
+Tiltrank was read but not invoked: ADR 004 prescribes one local coordinator and explicitly rejects a distributed lease, so no open architectural alternative was ranked. No files were staged, committed or pushed; no operating-checkout writer was activated. The initial unrelated dirty files were preserved.
+
+## Follow-up checkpoint — 2026-12-16 (disposable-clone continuation)
+
+Implementation and validation ran only in `/tmp/factory-3a-continuation.5iKGSm`, cloned from the operating checkout with its tracked working diff applied. The operating checkout's coordinator was not registered or activated. This checkpoint improves local fencing and closes direct-write skill paths; it does **not** qualify or complete milestone 3a.
+
+### Changes completed in the disposable clone
+
+- Revalidate the registered checkout, branch, Git common directory, worktree membership and expected HEAD under the short writer lock for registration, reservations, guarded writes, lifecycle updates and recovery. Active-operation changes use atomic file replacement; finishing and handoff reject live or uncertain children.
+- Add linked-worktree race and read-routing regression coverage, worker-side ticket/config isolation, root-hint write rejection, snapshot reads in an independent clone, and a listener test that traps remote commands and proves live dispatch stops before invoking them.
+- Make the spec writer return a draft instead of writing `factory/specs/`; make reject and init stop before direct factory-state writes; direct evaluator evidence to supervisor-provided scratch outside checkouts. Keep `/factory:run` and the listener fail closed.
+- Reproduce the unresolved independent-clone failure with a bounded disposable-clone probe: clone A and clone B have different state paths; B's unregistered mutation is rejected (exit 3), but explicit self-registration succeeds (exit 0), and each clone then reserves an operation (exit 0 in both). This violates single designated checkout and cross-clone exclusion.
+
+### Validation evidence
+
+- `batch-slice -- node --no-warnings=ExperimentalWarning --test --test-concurrency=1 test/factory/coordinator.test.ts test/factory/ownership-proof.test.ts test/factory/policy.test.ts test/factory/cli.test.ts`: final focused suites passed as part of the full check; an earlier run exposed fixture expectation problems that were corrected before the final run.
+- `batch-slice -- npm run check`: passed in the disposable clone. Typecheck passed; import check covered 29 source files and 64 resolved edges with zero cycles; all 91 unit tests passed. `batch.slice` reported `MemoryPeak=6848856064`.
+- The standalone linked-worktree ownership proof passed all 3 tests. The independent-clone self-registration probe is an expected failure of the implementation, not a passing qualification case.
+- `git diff --check` passed in the disposable clone. No staging, commits, pushes, live listener polling or factory dispatch occurred.
+
+### 3a status and exact next work
+
+Milestone 3a remains **incomplete**. The two independent reviews agree on the remaining critical gaps:
+
+1. Integrate and test the host-local typed authority provider so an explicit registration in one clone designates the checkout for all same-origin clones on that host. Hold the provider lock across registration/handover and local coordinator state changes; reject a second clone until the old coordinator is idle and its state/head are independently reconciled. The provider draft in this rehearsal is not wired into the CLI and is not evidence of this behavior.
+2. Bind operation ownership to a persistent execution supervisor. `operation-begin` still records the short-lived CLI PID, so the active slot does not yet prove that the supervisor, station processes and long gates are alive. Implement authorized ingest/run through that lifecycle; do not remove the `/factory:run` gate until the run and recovery matrix passes.
+3. Add adversarial tests for handover, competing recovery, stale reservation revision, a real dead parent with a live child, suspended supervisor, and failure to merge worker-written `factory/` files into coordinator state. Prove no partial projections are published.
+4. Produce and validate the signed checkpoint receipt requested by the current milestone gate. PLAN §3a requires explicit reconciled handover but does not itself specify a signed receipt; resolve the receipt's signing authority and scope against the authoritative acceptance criteria before claiming this gate is met. Keep it distinct from 3b/3c history and checkpoint-format work.
+
+A bounded `be-ambitious` pass chose Altitude and Depth: the outcome is a usable, proven one-authority boundary, judged by the disposable-clone/worktree race and recovery matrix plus `npm run check`; no additional product scope or alternate architecture was introduced. ADR 004 fixes the architecture, so Tiltrank had no open architectural choice to rank. The P1 baseline remains recorded at `test/factory/report-baseline.md`; the legacy `set` command was not retired.
+
+The next executable unit is to finish the host-local authority-provider integration and its independent-clone handover proof in a disposable clone. Keep all writers and live dispatch disabled in the operating checkout until provider routing, supervisor ownership, authorized ingest and the required receipt have passing evidence.
