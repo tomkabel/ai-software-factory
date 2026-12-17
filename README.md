@@ -252,6 +252,9 @@ the PATH as `factory`. In this repo, `npm run factory -- <command>` runs it too:
 | `merge <id> <branch>` | The merge queue: merge, run checks on the result, commit or abort |
 | `commit-ledger [message]` | Commits changes under `factory/` |
 | `report` | Yield numbers: merged, merged on the first build, sent to a human, minutes and cost per ticket |
+| `migrate-ledger --dry-run --actor <name>` | Freeze v0 source revision, inventory digests, discrepancies, and census without writing |
+| `migrate-ledger --check` | Replay and compare the existing v1 genesis with its frozen v0 source |
+| `migrate-ledger --write --actor <name> --source-revision <sha> --source-digest <sha256:...>` | Publish the one-time v1 snapshot after an explicit dry run; unresolved discrepancies require an exact `--resolution-file` |
 
 Only the factory skills write to the ledger, and only through this CLI, so
 parallel agents never fight over status files.
@@ -263,6 +266,14 @@ that link does not block scheduling. Use `--new-file` to declare an intentional
 addition, stored in `new_files`. Put file paths in backticks for intake and
 preflight linting; an undeclared, untracked path produces a warning, not an
 automatic change to the request.
+
+The v1 bootstrap stores an immutable, digested genesis under
+`factory/history/v1/00000000.json`. `--write` requires the exact source revision
+and inventory digest from `--dry-run`; a second bootstrap cannot overwrite the
+snapshot. Legacy ticket, run, spec and kaizen bytes stay archived in that record,
+including explicit missing histories and operator resolutions. This bootstrap
+does not switch ordinary ticket commands to a v1 writer; that remains a later
+cutover gate.
 
 ## Get started
 

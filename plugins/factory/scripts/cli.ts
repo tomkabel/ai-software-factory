@@ -38,6 +38,9 @@ import { acceptCoordinatorHandover, advanceOperationRevisionUnderLock, coordinat
 import { inspectChanges } from "./git-changes.ts";
 import { census, type CensusInputRow, type CostClassification, type CensusRunEvent } from "./census.ts";
 import { parseLogEvent } from "./log-events.ts";
+import { checkMigratedLedger, planLegacyMigration, verifyLegacyMigrationSource, withDiscrepancyResolutions,
+  writeMigrationGenesis } from "./legacy-migration.ts";
+import { readHistory } from "./history.ts";
 import {
   STATUSES, TicketError, createTicket, isStatus, parseTicket, pathWarnings, replaceTicketStatus, validateDependencies,
   type Status, type Ticket,
@@ -59,7 +62,7 @@ let operationEnvironment: NodeJS.ProcessEnv = {};
 
 const TERMINAL: Status[] = ["merged", "rejected"];
 const READS = ["config", "preflight", "board", "next", "show", "escalation-check", "report", "coordinator-status"];
-const WRITES = ["set", "add", "log", "human-approve", "merge", "commit-ledger", "spec-accept", "kaizen-add", "coordinator-register",
+const WRITES = ["set", "add", "log", "human-approve", "merge", "commit-ledger", "spec-accept", "kaizen-add", "migrate-ledger", "coordinator-register",
   "coordinator-release", "coordinator-accept",
   "operation-begin", "operation-exec", "operation-handoff", "operation-resume", "operation-cancel", "operation-finish",
   "operation-recover", "operation-child-register", "operation-child-unregister"];
@@ -890,10 +893,12 @@ function dispatch(): void {
     ...addOptions, root: { type: "string" }, file: { type: "string" }, "policy-digest": { type: "string" },
     content: { type: "string" }, item: { type: "string" },
     "as-of": { type: "string" },
+    actor: { type: "string" }, "resolution-file": { type: "string" }, "source-digest": { type: "string" }, "source-revision": { type: "string" },
     "operation-id": { type: "string" }, generation: { type: "string" }, revision: { type: "string" },
     "child-pid": { type: "string" }, "supervisor-pid": { type: "string" },
     "target-root": { type: "string" }, nonce: { type: "string" }, checkpoint: { type: "string" },
-    "dry-run": { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
+    "dry-run": { type: "boolean" }, check: { type: "boolean" }, write: { type: "boolean" },
+    json: { type: "boolean" }, help: { type: "boolean", short: "h" },
     "re-register": { type: "boolean" }, "reconciled-head": { type: "string" },
   } });
   const { values } = parsed;
@@ -904,6 +909,9 @@ function dispatch(): void {
   }
   if (!command || ![...READS, ...WRITES].includes(command)) usage(`unknown command: ${command ?? "(none)"}; use --help`);
   if (command !== "add" && Object.keys(addOptions).some((key) => Object.hasOwn(values, key))) usage(`unexpected option for ${command}`);
+  if (command !== "migrate-ledger" && ["actor", "resolution-file", "source-digest", "source-revision", "check", "write"].some((key) => Object.hasOwn(values, key))) {
+    usage("--actor, --resolution-file, --source-digest, --source-revision, --check and --write are only supported by migrate-ledger");
+  }
   if (command !== "spec-accept" && Object.hasOwn(values, "content")) usage("--content is only supported by spec-accept");
   if (command !== "kaizen-add" && Object.hasOwn(values, "item")) usage("--item is only supported by kaizen-add");
   if (command !== "coordinator-register" && ["re-register", "reconciled-head"].some((key) => Object.hasOwn(values, key))) {
@@ -914,6 +922,18 @@ function dispatch(): void {
   dryRun = values["dry-run"] ?? false;
   jsonOutput = values.json ?? false;
   const write = WRITES.includes(command);
+  const migrationModeCount = command === "migrate-ledger" ? [dryRun, values.check ?? false, values.write ?? false].filter(Boolean).length : 0;
+  if (command === "migrate-ledger" && migrationModeCount !== 1) usage("migrate-ledger requires exactly one of --dry-run, --check or --write");
+  if (command === "migrate-ledger" && !values.actor?.trim() && !values.check) usage("migrate-ledger requires --actor");
+  if (command === "migrate-ledger" && values.write && (!/^sha256:[a-f0-9]{64}$/.test(values["source-digest"] ?? "") ||
+    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(values["source-revision"] ?? ""))) {
+    usage("migrate-ledger --write requires the --source-digest and --source-revision returned by --dry-run");
+  }
+  if (command === "migrate-ledger" && !values.write && (values["source-digest"] !== undefined || values["source-revision"] !== undefined)) {
+    usage("--source-digest and --source-revision are only supported by migrate-ledger --write");
+  }
+  const migrationRead = command === "migrate-ledger" && (dryRun || values.check);
+  const mutates = write && !dryRun && !migrationRead;
   const operationControl = command.startsWith("operation-");
   const supervisorControl = command === "operation-begin" || command === "operation-resume";
   const controlWrite = operationControl || (write && command.startsWith("coordinator-"));
@@ -932,7 +952,7 @@ function dispatch(): void {
     usage("--nonce and --checkpoint are only supported by coordinator-accept");
   }
   const typedWrite = ["spec-accept", "kaizen-add"].includes(command);
-  if (jsonOutput && write && !dryRun && !controlWrite && !typedWrite) usage("--json is supported for reads and coordinator controls only");
+  if (jsonOutput && write && !dryRun && !migrationRead && !controlWrite && !typedWrite) usage("--json is supported for reads and coordinator controls only");
   if (["operation-handoff", "operation-resume", "operation-cancel", "operation-finish",
     "operation-child-register", "operation-child-unregister"].includes(command)
     && (!values["operation-id"] || !values.generation || !values.revision || !/^\d+$/.test(values.generation)
@@ -967,7 +987,7 @@ function dispatch(): void {
   }
   const accepting = command === "coordinator-accept";
   context = resolveContext({ root: values.root, file: values.file, handoverAcceptance: accepting,
-    allowUnregistered: READS.includes(command) || command === "coordinator-register" || accepting });
+    allowUnregistered: READS.includes(command) || migrationRead || command === "coordinator-register" || accepting });
   ROOT = context.coordinatorRoot;
   TICKETS = join(ROOT, "factory/tickets");
   SPECS = join(ROOT, "factory/specs");
@@ -978,7 +998,7 @@ function dispatch(): void {
   pending = reconciliation(context.commonDir);
   if (existsSync(join(ROOT, "factory/.lock"))) pending.push("factory/.lock");
   if (pending.length) warn(`pending reconciliation: ${pending.join(", ")}; no recovery attempted`);
-  if (write && !dryRun) {
+  if (mutates) {
     if (context.checkoutRoot !== ROOT || context.cwdRoot !== ROOT) {
       throw new FactoryError(`writes must run from the coordinator checkout at ${ROOT}`, 3);
     }
@@ -1100,6 +1120,54 @@ function dispatch(): void {
     case "report":
       report(values["as-of"]);
       break;
+    case "migrate-ledger": {
+      let resolutions: Record<string, string> = {};
+      if (values["resolution-file"]) {
+        try {
+          const value = JSON.parse(readFileSync(resolve(ROOT, values["resolution-file"]!), "utf8")) as unknown;
+          if (!value || typeof value !== "object" || Array.isArray(value) ||
+            Object.values(value).some((entry) => typeof entry !== "string" || !entry.trim())) {
+            usage("--resolution-file must map exact discrepancy keys to non-empty operator decisions");
+          }
+          resolutions = value as Record<string, string>;
+        } catch (error) {
+          if (error instanceof FactoryError) throw error;
+          throw new FactoryError(`cannot read discrepancy resolutions: ${(error as Error).message}`, 2);
+        }
+      }
+      const existingHistory = values.check ? readHistory(join(ROOT, "factory/history/v1")) : undefined;
+      const snapshotActor = existingHistory?.[0]?.actor ?? values.actor;
+      const snapshotTime = existingHistory?.[0]?.recordedAt ?? now();
+      const frozenRevision = existingHistory?.[0]?.payload.sourceRevision as string | undefined;
+      const plan = withDiscrepancyResolutions(planLegacyMigration(ROOT, snapshotActor!, snapshotTime, frozenRevision), resolutions);
+      const summary = { sourceRevision: plan.sourceRevision, sourceDigest: plan.sourceDigest, inventory: plan.inventory,
+        ticketCount: plan.ticketCount, runCount: plan.runCount, specCount: plan.specCount,
+        eventCount: (plan.snapshot.payload.events as unknown[]).length,
+        explicitUnknownCount: (plan.snapshot.payload.unknowns as unknown[]).length,
+        baselineCensus: plan.snapshot.payload.baselineCensus,
+        discrepancies: plan.discrepancies, unresolved: plan.unresolved ?? [], historyPath: "factory/history/v1/00000000.json" };
+      if (dryRun) { output({ mode: "dry-run", ...summary }); break; }
+      if (values.check) {
+        const history = checkMigratedLedger(ROOT, plan);
+        if (plan.discrepancies.some((item) => !(item as typeof item & { resolution?: string }).resolution)) {
+          throw new FactoryError("migration history contains unresolved source discrepancies", 3);
+        }
+        output({ mode: "check", ...summary, records: history.length, tailDigest: history.at(-1)!.digest });
+        break;
+      }
+      if (plan.unresolved?.length) throw new FactoryError(`record operator resolutions for discrepancies: ${plan.unresolved.join("; ")}`, 3);
+      if (plan.sourceDigest !== values["source-digest"] || plan.sourceRevision !== values["source-revision"]) {
+        throw new FactoryError("migration source revision or digest differs from the dry-run; rerun migrate-ledger --dry-run", 3);
+      }
+      verifyLegacyMigrationSource(ROOT, plan);
+      guardedWrite(() => {
+        verifyLegacyMigrationSource(ROOT, plan);
+        const path = writeMigrationGenesis(ROOT, plan.snapshot);
+        publication?.paths.add(relative(ROOT, path));
+        output({ mode: "write", ...summary, digest: plan.snapshot.digest });
+      }, values, "factory: bootstrap immutable history genesis");
+      break;
+    }
   } };
   if (operationControl && command !== "operation-exec") withMutationAuthority(execute);
   else execute();

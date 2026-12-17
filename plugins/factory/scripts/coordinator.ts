@@ -6,6 +6,7 @@ import { FactoryError, gitEnv } from "./factory-error.ts";
 import { assertFactoryCheckpoint, inspectFactoryCheckpoint, publishFactoryCheckpoint } from "./authority-checkpoint.ts";
 import { normalizeGitOrigin, readDesignatedCheckout, readDesignatedCheckoutIdentity, withAuthorityLock, writeDesignatedCheckout,
   type DesignatedCheckout, type HandoverRelease } from "./authority-provider.ts";
+import { readHistory } from "./history.ts";
 
 export interface CoordinatorRegistration {
   version: 1;
@@ -168,6 +169,20 @@ function canonicalJson(value: unknown): string {
 
 function hashReceipt(value: HandoverBinding): string {
   return `sha256:${createHash("sha256").update(canonicalJson(value)).digest("hex")}`;
+}
+
+function historyBinding(checkout: string): { historySequence: number | null; historyDigest: string | null; historyPreviousDigest: string | null } {
+  const directory = join(checkout, "factory/history/v1");
+  try {
+    const records = readHistory(directory);
+    const tail = records.at(-1)!;
+    return { historySequence: tail.sequence, historyDigest: tail.digest, historyPreviousDigest: tail.previousDigest };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { historySequence: null, historyDigest: null, historyPreviousDigest: null };
+    }
+    throw new FactoryError(`cannot verify history stream in ${checkout}: ${(error as Error).message}`, 3);
+  }
 }
 
 function repositoryRoot(checkout: string, revision: string): string {
@@ -476,6 +491,7 @@ export function releaseCoordinatorHandover(commonDir: string, checkout: string, 
         targetGeneration: authority.generation + 1,
         head,
         tree: published.tree,
+        ...historyBinding(source.checkout),
         policyDigest,
         nonce: randomUUID(),
       };
@@ -585,6 +601,8 @@ export function acceptCoordinatorHandover(commonDir: string, checkout: string, e
       targetCheckout: release.targetCheckout, targetBranch: release.targetBranch,
       targetGeneration: release.targetGeneration, checkpoint: release.checkpoint,
       head: release.head, tree: release.tree, policyDigest: release.policyDigest,
+      historySequence: release.historySequence, historyDigest: release.historyDigest,
+      historyPreviousDigest: release.historyPreviousDigest,
       nonce: release.nonce, releasedAt: release.releasedAt,
     };
     if (sourceTree !== release.tree || parent !== release.head
@@ -595,10 +613,14 @@ export function acceptCoordinatorHandover(commonDir: string, checkout: string, e
       throw new FactoryError("receiving checkout does not contain the committed release record as an ancestor", 3);
     }
     const receiving = inspectFactoryCheckpoint(target.checkout);
+    const receivingHistory = historyBinding(target.checkout);
     if (receiving.revision !== currentTarget.head || receiving.tree !== release.tree
       || repositoryRoot(target.checkout, receiving.revision) !== release.repositoryRoot
       || !isAncestor(target.checkout, release.publishedRevision, release.head)
-      || git(target.checkout, "rev-parse", `${release.publishedRevision}:factory`) !== release.tree) {
+      || git(target.checkout, "rev-parse", `${release.publishedRevision}:factory`) !== release.tree
+      || receivingHistory.historySequence !== release.historySequence
+      || receivingHistory.historyDigest !== release.historyDigest
+      || receivingHistory.historyPreviousDigest !== release.historyPreviousDigest) {
       throw new FactoryError("receiving factory/ tree or history differs from the released checkpoint", 3);
     }
     const paths = coordinatorPaths(target.commonDir);

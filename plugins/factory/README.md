@@ -72,6 +72,16 @@ object. Diagnostics use stderr. Exit codes: 2 usage, 1 operational failure,
 Git history with raw run events, keeps unverifiable timing unknown, and reports
 missing and invalid cost separately from true zero.
 
+For the v1 history bootstrap, first run
+`factory migrate-ledger --dry-run --actor <operator>` and retain its source
+revision and SHA-256 inventory digest. Then run
+`factory migrate-ledger --write --actor <operator> --source-revision <sha> --source-digest <sha256:...>`;
+if the dry run reports discrepancies, pass a JSON `--resolution-file` keyed by
+the exact discrepancy strings. `--check` reconstructs the frozen source
+snapshot and verifies its record chain. The write publishes sequence zero once
+through the coordinator guard; it does not activate history-backed ticket
+commands or retire their v0 compatibility paths.
+
 `--dry-run` never runs configured commands, recovers Git operations, calls
 remotes, or writes records. A write command previews its intent without
 asserting that it can succeed. Existing merge or recovery markers and legacy

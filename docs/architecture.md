@@ -35,6 +35,18 @@ flowchart LR
 
 The coordinator owns factory state and serializes publication. Workers own only their assigned product worktree. CI verifies a candidate revision; it does not own tickets, approvals, or merge decisions. Until the later milestones extract domain/application/adapter modules, `plugins/factory/scripts/cli.ts` remains the single mixed implementation boundary.
 
+## History v1 bootstrap
+
+`factory/history/v1/00000000.json` is the immutable, digested snapshot produced
+by `migrate-ledger`. It contains the source revision, a digest for every v0
+ticket, run, spec and kaizen input, lossless source bytes, Git-derived ticket
+transitions, preserved raw run histories, explicit unknowns and the census at
+the snapshot time. Imported approvals and outcomes do not authorize new work.
+The reader rejects sequence gaps, digest-chain changes, duplicate record IDs,
+unknown schemas and duplicate operation completion. Ticket Markdown and other
+v0 files remain the active projections until the later history-writer cutover;
+the bootstrap command alone does not activate replay-backed mutations.
+
 ## Import boundaries
 
 - Product code may depend on its own layers and shared contracts. It must not import factory runtime code.

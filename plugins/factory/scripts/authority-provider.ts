@@ -44,6 +44,9 @@ export interface HandoverRelease {
   checkpoint: string;
   head: string;
   tree: string;
+  historySequence: number | null;
+  historyDigest: string | null;
+  historyPreviousDigest: string | null;
   policyDigest: string;
   nonce: string;
   releasedAt: string;
@@ -195,7 +198,7 @@ function validDesignatedCheckout(value: unknown, origin: GitOriginIdentity): val
 
 function validHandoverRelease(value: unknown, origin: GitOriginIdentity): value is HandoverRelease {
   if (!isRecord(value) || Object.keys(value).sort().join(",") !==
-    "checkpoint,head,idle,nonce,origin,policyDigest,publishedRevision,releaseCommit,releaseRecordPath,releasedAt,repositoryRoot,sourceBranch,sourceCheckout,sourceCommonDir,sourceGeneration,sourceInstance,targetBranch,targetCheckout,targetCommonDir,targetGeneration,targetInstance,tree,version") return false;
+    "checkpoint,head,historyDigest,historyPreviousDigest,historySequence,idle,nonce,origin,policyDigest,publishedRevision,releaseCommit,releaseRecordPath,releasedAt,repositoryRoot,sourceBranch,sourceCheckout,sourceCommonDir,sourceGeneration,sourceInstance,targetBranch,targetCheckout,targetCommonDir,targetGeneration,targetInstance,tree,version") return false;
   const absolute = (path: unknown) => typeof path === "string" && isAbsolute(path) && resolve(path) === path;
   return value.version === 1 && value.origin === origin
     && value.idle === true && /^[a-f0-9]{40,64}$/.test(String(value.repositoryRoot))
@@ -211,6 +214,11 @@ function validHandoverRelease(value: unknown, origin: GitOriginIdentity): value 
     && Number.isSafeInteger(value.targetGeneration) && value.targetGeneration === (value.sourceGeneration as number) + 1
     && /^sha256:[a-f0-9]{64}$/.test(String(value.checkpoint))
     && /^[a-f0-9]{40,64}$/.test(String(value.head)) && /^[a-f0-9]{40,64}$/.test(String(value.tree))
+    && (value.historySequence === null || (typeof value.historySequence === "number" && Number.isSafeInteger(value.historySequence) && value.historySequence >= 0))
+    && (value.historyDigest === null || /^sha256:[a-f0-9]{64}$/.test(String(value.historyDigest)))
+    && (value.historyPreviousDigest === null || /^sha256:[a-f0-9]{64}$/.test(String(value.historyPreviousDigest)))
+    && ((value.historySequence === null && value.historyDigest === null && value.historyPreviousDigest === null)
+      || (value.historySequence !== null && value.historyDigest !== null))
     && /^sha256:[a-f0-9]{64}$/.test(String(value.policyDigest))
     && typeof value.nonce === "string" && /^[a-f0-9-]{32,36}$/i.test(value.nonce)
     && typeof value.releasedAt === "string" && !Number.isNaN(Date.parse(value.releasedAt))
