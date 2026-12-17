@@ -243,3 +243,93 @@ test("pr-sync is a no-op without the pullRequests policy and refuses an unauthen
   assert.equal(refused.status, 1);
   assert.match(refused.stdout, /gh is not authenticated/);
 });
+
+interface FakeIssue { number: number; state: string; title: string; body: string; labels: string[]; assignee: string;
+  comments: Array<{ body: string; createdAt: string }> }
+
+function issues(world: PrWorld): FakeIssue[] {
+  return (JSON.parse(readFileSync(world.statePath, "utf8")) as { issues?: FakeIssue[] }).issues ?? [];
+}
+
+function closeIssueAsPerson(world: PrWorld, number: number, comment?: string): void {
+  const state = JSON.parse(readFileSync(world.statePath, "utf8"));
+  const issue = state.issues.find((item: FakeIssue) => item.number === number);
+  issue.state = "CLOSED";
+  if (comment) issue.comments.push({ body: comment, createdAt: "2030-01-01T00:00:00Z", author: { login: "reviewer" } });
+  writeFileSync(world.statePath, JSON.stringify(state));
+}
+
+test("pr-sync: a needs-human ticket without a PR gets one assigned issue that resolves and rejects", (t) => {
+  const world = new PrWorld(t);
+  world.factory("set", "T-002", "building");
+  world.factory("log", "T-002", "build", JSON.stringify({ round: 1, branch: "build-T-002", worktree: "/tmp/w" }));
+  world.factory("log", "T-002", "evaluate", JSON.stringify({ round: 1, verdict: "FAIL", feedback: "e2e not run: lock held" }));
+  world.factory("set", "T-002", "needs-human", "e2e lock stuck");
+
+  const preview = world.sync("--dry-run");
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /T-002 {2}would open a stuck issue: e2e lock stuck/);
+  assert.equal(issues(world).length, 0);
+
+  const opened = world.sync();
+  assert.equal(opened.status, 0, opened.stderr + opened.stdout);
+  assert.match(opened.stdout, /T-002 {2}stuck, issue opened: e2e lock stuck \(no pull request: latest build has no approval decision\)/);
+  let [issue] = issues(world);
+  assert.equal(issue!.number, 1001);
+  assert.deepEqual([issue!.labels, issue!.assignee], [["factory:stuck"], "@me"]);
+  assert.match(issue!.title, /^T-002 needs a person: Ready work$/);
+  for (const text of ["e2e lock stuck", "`build-T-002`", "FAIL: e2e not run: lock held", "/factory:approve T-002", "`reject: <reason>`",
+    "<!-- factory-stuck: T-002 sig:"]) assert.ok(issue!.body.includes(text), `issue body lacks ${text}`);
+
+  const again = world.sync();
+  assert.match(again.stdout, /T-002 {2}still stuck, issue #1001 open/);
+  assert.equal(issues(world).length, 1, "an open issue is not duplicated");
+
+  world.factory("set", "T-002", "ready", "retry");
+  const resolved = world.sync();
+  assert.match(resolved.stdout, /T-002 {2}issue #1001 resolved \(ready\)/);
+  [issue] = issues(world);
+  assert.equal(issue!.state, "CLOSED");
+  assert.match(issue!.comments.at(-1)!.body, /Resolved: T-002 is now `ready`/);
+
+  world.factory("set", "T-002", "needs-human", "still wrong after retry");
+  assert.match(world.sync().stdout, /T-002 {2}stuck, issue opened: still wrong after retry/);
+  assert.equal(issues(world).length, 2);
+  closeIssueAsPerson(world, 1002, "Not worth it.\nreject: wrong approach\nkaizen: spec writer checks the e2e lock first");
+  const rejected = world.sync();
+  assert.equal(rejected.status, 0, rejected.stderr + rejected.stdout);
+  assert.match(rejected.stdout, /T-002 {2}rejected: issue #1002: wrong approach/);
+  assert.equal(world.status("T-002"), "rejected");
+  assert.match(readFileSync(join(world.repo.root, "factory/kaizen.md"), "utf8"), /spec writer checks the e2e lock first/);
+  assert.match(world.sync().stdout, /nothing waiting on a person/);
+});
+
+test("pr-sync: a stalled run gets an issue; closing it without reject snoozes it", (t) => {
+  const world = new PrWorld(t);
+  world.factory("set", "T-002", "building");
+  const fresh = world.sync();
+  assert.match(fresh.stdout, /nothing waiting on a person/, "a recent building ticket is not stale");
+
+  const stale = world.repo.cli(["pr-sync"], undefined, { env: { ...world.env, FACTORY_STUCK_AFTER_MINUTES: "0" } });
+  assert.equal(stale.status, 0, stale.stderr + stale.stdout);
+  assert.match(stale.stdout, /T-002 {2}stuck, issue opened: no progress in building for \d+ min/);
+  const [issue] = issues(world);
+  assert.match(issue!.title, /^T-002 stalled in building: Ready work$/);
+  assert.match(issue!.body, /The run died\?/);
+
+  closeIssueAsPerson(world, issue!.number, "known, leave it");
+  const snoozed = world.repo.cli(["pr-sync"], undefined, { env: { ...world.env, FACTORY_STUCK_AFTER_MINUTES: "0" } });
+  assert.equal(snoozed.status, 0, snoozed.stderr);
+  assert.match(snoozed.stdout, /nothing waiting on a person/);
+  assert.equal(issues(world).length, 1, "a snoozed issue is not reopened for the same stall");
+  assert.equal(world.status("T-002"), "building");
+});
+
+test("pr-sync: tickets with an open PR get no stuck issue", (t) => {
+  const world = new PrWorld(t);
+  world.build("T-002", "work.txt", "x\n", "ESCALATE");
+  const result = world.sync();
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.match(result.stdout, /PR #1 opened/);
+  assert.equal(issues(world).length, 0);
+});

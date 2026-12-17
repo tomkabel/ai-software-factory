@@ -376,7 +376,10 @@ Merge the PR to accept it; close it to reject it, and your last comment becomes 
 reason. A `kaizen: <improvement>` comment line files a kaizen item, and `review: 15m`
 records how long your review took. The next `pr-sync` brings the GitHub merge through
 `factory merge`, so the merge checks and the ledger stay the same. Needs an
-authenticated `gh`. See `docs/decisions/007-pull-request-review-gate.md`.
+authenticated `gh`. Tickets that wait on you without a PR (failed inspection, an infrastructure stop,
+a run that died) get a `factory:stuck` issue assigned to you instead; close it with
+`reject: <reason>` to reject the ticket, or without to snooze it. See
+`docs/decisions/007-pull-request-review-gate.md`.
 
 ### Improving the factory (kaizen)
 
