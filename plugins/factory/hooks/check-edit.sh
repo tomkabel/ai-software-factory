@@ -13,26 +13,27 @@
 set -uo pipefail
 
 input=$(cat)
-file=$(jq -r '.tool_input.file_path // empty' <<<"$input")
+file=$(jq -r '.tool_input.file_path // empty' <<<"$input") || exit 2
+cwd=$(jq -r '.cwd // empty' <<<"$input") || exit 2
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [[ -n "$cwd" ]]; then cd "$cwd" || exit 2; fi
 [[ -z "$file" || ! -f "$file" ]] && exit 0
 
-# Work out which checkout the file lives in. Builders edit inside their own
-# worktree, so this is usually .claude/worktrees/<name>, not the main checkout.
-root=$(git -C "$(dirname "$file")" rev-parse --show-toplevel 2>/dev/null) || exit 0
-config="$root/factory/config.json"
-[[ -f "$config" ]] || config="${CLAUDE_PROJECT_DIR:-}/factory/config.json"
-[[ -f "$config" ]] || exit 0
+resolved=$("$here/../bin/factory" config --file="$file" --json) || exit 2
+root=$(jq -er 'select(.contractVersion == 1) | .data.checkoutRoot' <<<"$resolved") || exit 2
+rel=$(jq -er '.data.editedPath' <<<"$resolved") || exit 2
+checks=$(jq -r '.data.policy.editChecks | to_entries[] | [.key, .value] | join("\t")' <<<"$resolved") || exit 2
 
-rel="${file#"$root"/}"
 while IFS=$'\t' read -r pattern cmd; do
   [[ -z "$pattern" ]] && continue
   # shellcheck disable=SC2053
   [[ "$rel" == $pattern ]] || continue
-  cmd="${cmd//\{file\}/$(printf '%q' "$rel")}"
+  quoted=$(printf '%q' "$rel")
+  cmd="${cmd//\{file\}/"$quoted"}"
   if ! out=$(cd "$root" && bash -c "$cmd" 2>&1); then
     echo "Check failed after editing $rel ($cmd):" >&2
     head -n 30 <<<"$out" >&2
     exit 2
   fi
-done < <(jq -r '.editChecks // {} | to_entries[] | "\(.key)\t\(.value)"' "$config" 2>/dev/null)
+done <<<"$checks"
 exit 0

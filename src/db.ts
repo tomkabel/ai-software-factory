@@ -136,13 +136,13 @@ export function setStatus(db: DatabaseSync, id: string, status: Status): Paper |
   db.prepare(
     `UPDATE papers
      SET read_at = CASE
-           WHEN ?1 <> 'read' THEN NULL
+           WHEN ? <> 'read' THEN NULL
            WHEN status = 'read' AND read_at IS NOT NULL THEN read_at
-           ELSE ?2
+           ELSE ?
          END,
-         status = ?1
-     WHERE id = ?3`,
-  ).run(status, new Date().toISOString(), id);
+         status = ?
+     WHERE id = ?`,
+  ).run(status, new Date().toISOString(), status, id);
   const row = db.prepare("SELECT * FROM papers WHERE id = ?").get(id) as PaperRow | undefined;
   return row ? toPaper(row) : undefined;
 }

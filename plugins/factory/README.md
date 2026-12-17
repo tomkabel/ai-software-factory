@@ -31,10 +31,68 @@ Then, in Claude Code, run `/factory:init`.
 | `scripts/listen-issues.sh` | Turns GitHub issues labeled `factory` into tickets and runs them |
 | `templates/` | What `/factory:init` copies into a repository |
 
-The plugin keeps no state of its own. Everything it records lives under
-`factory/` in your repository, and it reads its settings from
-`factory/config.json`. Both hooks do nothing in a repository that has no
-`factory/config.json`.
+## Policy and CLI contract
+
+Register one operator-designated checkout with `factory coordinator-register`
+before enabling any writer. Registration is stored under the Git common
+directory, outside tracked files. Missing, moved, or conflicting registrations
+fail closed; no checkout is elected automatically. Linked worktrees read the
+registered coordinator. JSON reads report `sourceRevision`; when registration
+is missing they are explicitly labeled as local snapshots. Effective
+coordination capacity is one even when the legacy `maxParallel` setting is
+higher. Live listener dispatch remains disabled until operation recovery is
+qualified.
+
+Only the registered checkout's `factory/` directory supplies policy and
+records. Checks run in the selected checkout: `--root` or
+`FACTORY_ROOT`, then the edited file for the edit hook, then the current
+working directory. Explicit roots and edited files must agree, and a Git cwd
+must share the same Git directory. Writes require the registered coordinator.
+
+Use `factory config --json` to read `.data.policy` and `.data.policyDigest`.
+Optional command overrides belong in `factory/config.local.json` at the
+coordinator and must be untracked and Git-ignored (for example, via
+`.git/info/exclude`). Only keys under `commands` can be overridden; the
+effective digest includes them. A worktree's config or override is not read.
+`models`, if supplied, must match the installed agent tier declarations.
+Use `null` to disable screenshots; legacy `"true"` warns and means the same.
+
+The `SessionStart` hook pins the digest in `FACTORY_POLICY_DIGEST` for the
+session. Both edit and builder hooks inherit the pin. Other clients can pass
+`--policy-digest <digest>`. Changing
+the effective policy invalidates that pin; start a new session rather than
+switching policy mid-run. Hooks fail closed if they cannot resolve policy.
+
+`config`, `preflight`, `board`, `next`, `show`, `escalation-check` and `report`
+accept `--json` and emit one `{ "contractVersion": 1, "data": ..., "warnings": [] }`
+object. Diagnostics use stderr. Exit codes: 2 usage, 1 operational failure,
+3 conflict (including identity or policy drift), 4 failed checks, 130 cancelled.
+`report` emits census contract `factory.census` version 1 and accepts
+`--as-of <UTC instant>` for reproducible historical reports. It combines ticket
+Git history with raw run events, keeps unverifiable timing unknown, and reports
+missing and invalid cost separately from true zero.
+
+For the v1 history bootstrap, first run
+`factory migrate-ledger --dry-run --actor <operator>` and retain its source
+revision and SHA-256 inventory digest. Then run
+`factory migrate-ledger --write --actor <operator> --source-revision <sha> --source-digest <sha256:...>`;
+if the dry run reports discrepancies, pass a JSON `--resolution-file` keyed by
+the exact discrepancy strings. `--check` reconstructs the frozen source
+snapshot and verifies its record chain. The write publishes sequence zero once
+through the coordinator guard; it does not activate history-backed ticket
+commands or retire their v0 compatibility paths.
+
+`--dry-run` never runs configured commands, recovers Git operations, calls
+remotes, or writes records. A write command previews its intent without
+asserting that it can succeed. Existing merge or recovery markers and legacy
+locks are reported, not removed. `listen-issues.sh --dry-run` stops after
+local preflight and does not need `gh` or `claude`.
+
+`escalation-check` and `merge` use the same NUL-safe Git inspection. Merge
+recomputes the policy against the current default branch immediately before
+merging. A required human review is recorded with `human-approve`; the receipt
+is pinned to the candidate commit and policy digest, so a changed branch needs
+another review.
 
 ## Notes for changing it
 

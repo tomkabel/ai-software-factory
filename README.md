@@ -164,7 +164,7 @@ writer says "Needs human: yes" and the ticket stops there.
 **3. The builder** starts in a fresh worktree under `.claude/worktrees/`,
 installs dependencies, makes the smallest change that meets every criterion,
 adds the tests the spec asks for, runs the check and e2e commands from
-`factory/config.json` (here `npm run check` and `npm run e2e`), and commits. It ends with a report the supervisor can parse:
+the coordinator's pinned policy (here `npm run check` and `npm run e2e`), and commits. It ends with a report the supervisor can parse:
 
 ```
 TICKET: T-002
@@ -198,7 +198,7 @@ A FAIL sends the ticket back to a fresh builder, which merges the previous
 branch and gets the feedback. After `maxRounds` builds (2 by default) the
 ticket goes to a person instead of looping.
 
-**5. The approver** runs `factory escalation-check <branch>`. If
+**5. The approver** runs `factory escalation-check <branch> --json`. If
 any hard rule fires, the answer is ESCALATE and the approver can't override
 it. Otherwise it reads the diff and escalates only if the change does
 something the spec didn't ask for, or touches stored data, security or
@@ -234,27 +234,46 @@ Two more things matter as much as the agents:
 ### Agents decide, the CLI records
 
 The factory has two halves. The agents make judgment calls: what the spec
-says, how to build it, whether it passes. Everything that should behave the
-same on every run lives in [`cli.ts`](plugins/factory/scripts/cli.ts), a
-dependency-free TypeScript script. Inside Claude Code the plugin puts it on
+says, how to build it, whether it passes. Deterministic commands live in
+[`cli.ts`](plugins/factory/scripts/cli.ts), with ticket parsing in
+[`tickets.ts`](plugins/factory/scripts/tickets.ts). Inside Claude Code the plugin puts `factory` on
 the PATH as `factory`. In this repo, `npm run factory -- <command>` runs it too:
 
 | Command | What it does |
 | --- | --- |
-| `preflight` | Checks the main checkout is on the default branch, clean outside `factory/`, has dependencies installed (Node projects) and ignores `.claude/worktrees/` |
-| `board` | Prints every ticket grouped by status |
-| `next [n]` | Picks up to `n` ready tickets whose dependencies have merged, by priority |
+| `preflight` | Checks the checkout and ticket dependencies; warns about untracked paths in requests |
+| `board` | Prints every ticket grouped by status, with reasons for blocked ready tickets |
+| `next [n]` | Picks up to `n` ready tickets whose dependencies have merged, by priority; explains blocks on stderr |
 | `show <id>` | Prints a ticket with its spec and run record |
 | `set <id> <status> [note]` | Moves a ticket and logs the change |
-| `add --title ... [--body ...]` | Files a new ticket with the next id |
+| `add --title ... [--body ...]` | Files a new ticket with the next id; accepts repeatable `--depends-on T-001`, `--fixes T-001`, and `--new-file path` options |
 | `log <id> <stage> [json]` | Appends an event to `factory/runs/<id>.json` |
 | `escalation-check <branch>` | Applies the hard rules and prints `mustEscalate` with reasons |
 | `merge <id> <branch>` | The merge queue: merge, run checks on the result, commit or abort |
 | `commit-ledger [message]` | Commits changes under `factory/` |
 | `report` | Yield numbers: merged, merged on the first build, sent to a human, minutes and cost per ticket |
+| `migrate-ledger --dry-run --actor <name>` | Freeze v0 source revision, inventory digests, discrepancies, and census without writing |
+| `migrate-ledger --check` | Replay and compare the existing v1 genesis with its frozen v0 source |
+| `migrate-ledger --write --actor <name> --source-revision <sha> --source-digest <sha256:...>` | Publish the one-time v1 snapshot after an explicit dry run; unresolved discrepancies require an exact `--resolution-file` |
 
 Only the factory skills write to the ledger, and only through this CLI, so
 parallel agents never fight over status files.
+
+Tickets use `feature`, `fix`, `refactor`, or `chore` types and an integer
+priority. The CLI rejects a dependency that is missing, refers to the ticket
+itself, or creates a cycle. Use `--fixes` to link a repair to an earlier ticket;
+that link does not block scheduling. Use `--new-file` to declare an intentional
+addition, stored in `new_files`. Put file paths in backticks for intake and
+preflight linting; an undeclared, untracked path produces a warning, not an
+automatic change to the request.
+
+The v1 bootstrap stores an immutable, digested genesis under
+`factory/history/v1/00000000.json`. `--write` requires the exact source revision
+and inventory digest from `--dry-run`; a second bootstrap cannot overwrite the
+snapshot. Legacy ticket, run, spec and kaizen bytes stay archived in that record,
+including explicit missing histories and operator resolutions. This bootstrap
+does not switch ordinary ticket commands to a v1 writer; that remains a later
+cutover gate.
 
 ## Get started
 
@@ -564,6 +583,7 @@ Inside the plugin, agents are named `factory:spec-writer`, `factory:builder`,
 
 `factory/config.json`. The second column shows this repo's values.
 `/factory:init` works out the right ones for your project.
+Linked worktrees use the primary checkout's policy; see [the CLI contract](plugins/factory/README.md#policy-and-cli-contract) for digest pins and local overrides.
 
 | Key | This repo | What it controls |
 | --- | --- | --- |
@@ -573,7 +593,7 @@ Inside the plugin, agents are named `factory:spec-writer`, `factory:builder`,
 | `commands.setup` | `npm ci ...` | Installs dependencies in a new worktree |
 | `commands.check` | `npm run check` | Run by the stop cord and the merge queue |
 | `commands.e2e` | `npm run e2e` | Run by builders and the evaluator |
-| `commands.screenshot` | `npm run screenshot -- --out {out}` | Evaluator evidence. `{out}` is replaced with the file path. `true` means no UI, and visual criteria need a test instead. |
+| `commands.screenshot` | `npm run screenshot -- --out {out}` | Evaluator evidence. `{out}` is replaced with the file path. `null` disables screenshots; use a test as evidence instead. |
 | `editChecks` | `*.ts`: `tsc`, `*.js` and `*.mjs`: `node --check` | Per-file checks run after every edit, keyed by glob. `{file}` is replaced with the edited path. Keep them fast. |
 | `migrations.path` | `migrations/` | Where schema migrations live. Leave out `migrations` if your project has none. |
 | `migrations.destructive` | `\b(DROP\|RENAME\|DELETE)\b` | A regular expression. A new migration that matches it goes to a person. |
@@ -594,7 +614,7 @@ flag every migration. Sending the whole folder to a person is simpler:
     "setup": "uv sync",
     "check": "make check",
     "e2e": "uv run pytest tests/integration -q",
-    "screenshot": "true"
+    "screenshot": null
   },
   "editChecks": { "*.py": "uv run ruff check {file}" },
   "alwaysEscalate": [".claude/", "factory/", ".github/", "pyproject.toml", "uv.lock", "alembic/", "app/auth/"],

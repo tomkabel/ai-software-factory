@@ -8,17 +8,21 @@ set -uo pipefail
 
 MAX_BLOCKS=3
 input=$(cat)
-message=$(jq -r '.last_assistant_message // empty' <<<"$input")
+message=$(jq -r '.last_assistant_message // empty' <<<"$input") || exit 2
+cwd=$(jq -r '.cwd // empty' <<<"$input") || exit 2
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [[ -n "$cwd" ]]; then cd "$cwd" || exit 2; fi
 
 # The builder ends its report with "WORKTREE: <path>". Fall back to cwd.
 worktree=$(grep -m1 -oE '^WORKTREE: .+' <<<"$message" | sed 's/^WORKTREE: //')
-[[ -z "$worktree" ]] && worktree=$(jq -r '.cwd // empty' <<<"$input")
-[[ -z "$worktree" || ! -d "$worktree" ]] && exit 0
+[[ -z "$worktree" ]] && worktree=$PWD
 
-config="$CLAUDE_PROJECT_DIR/factory/config.json"
-[[ -f "$config" ]] || exit 0
-check_cmd=$(jq -r '.commands.check // empty' "$config")
-[[ -z "$check_cmd" ]] && check_cmd=true
+if ! resolved=$("$here/../bin/factory" config --root="$worktree" --json); then
+  jq -n '{decision: "block", reason: "Cannot verify the coordinator policy or worktree. Resolve the factory error before finishing."}'
+  exit 0
+fi
+worktree=$(jq -er 'select(.contractVersion == 1) | .data.checkoutRoot' <<<"$resolved") || exit 2
+check_cmd=$(jq -er '.data.policy.commands.check' <<<"$resolved") || exit 2
 
 counter="$worktree/.factory/gate-blocks"
 mkdir -p "$worktree/.factory"
