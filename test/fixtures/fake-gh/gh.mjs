@@ -47,6 +47,14 @@ if (group === "pr" && action === "create") {
   console.log(url);
   process.exit(0);
 }
+if (group === "pr" && action === "list") {
+  const head = option("--head");
+  const fields = (option("--json") ?? "").split(",").filter(Boolean);
+  save();
+  console.log(JSON.stringify(state.prs.filter((pr) => !head || pr.headRefName === head)
+    .map((pr) => Object.fromEntries(fields.map((field) => [field, pr[field] ?? null])))));
+  process.exit(0);
+}
 if (group === "pr" && action === "view") {
   const pr = find(args[2]);
   const fields = (option("--json") ?? "").split(",").filter(Boolean);

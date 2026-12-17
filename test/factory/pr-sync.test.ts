@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -152,8 +153,9 @@ test("pr-sync: approved work becomes a PR, the GitHub merge is integrated throug
   assert.deepEqual([decision.decision, decision.by, decision.latencyMinutes, decision.reviewMinutes, decision.head],
     ["MERGED", "reviewer", 14, 9, candidate]);
   assert.equal(events.find((event) => event.stage === "human-approval")!.candidate, mergeCommit);
-  assert.equal(events.at(-1)!.stage, "merge");
-  assert.equal(events.at(-1)!.result, "merged");
+  const mergeEvent = events.findLast((event) => event.stage === "merge")!;
+  assert.equal(mergeEvent.result, "merged");
+  assert.ok(events.indexOf(mergeEvent) < events.indexOf(decision), "pr-decision is logged after the merge succeeds");
 
   const idle = world.sync();
   assert.equal(idle.status, 0, idle.stderr);
@@ -182,6 +184,36 @@ test("pr-sync: an escalation becomes a PR; closing it rejects the ticket and fil
   const status = JSON.parse(world.factory("coordinator-status", "--json")).data;
   assert.equal(status.activeOperation, null, "the kaizen operation is finished");
   assert.equal(world.repo.git("status", "--porcelain"), "");
+});
+
+test("pr-sync adopts a PR that exists on GitHub but was never logged", (t) => {
+  const world = new PrWorld(t);
+  const candidate = world.build("T-002", "work.txt", "changed\n", "MERGE");
+  // A previous run pushed the branch and created the PR, then failed before logging it.
+  world.repo.git("push", "-q", "origin", `${candidate}:refs/heads/factory/T-002`);
+  const body = join(world.repo.root, "home/body.md");
+  writeFileSync(body, "earlier run\n");
+  execFileSync(process.execPath, [fakeGh, "pr", "create", "--base", "main", "--head", "factory/T-002", "--title", "t", "--body-file", body],
+    { env: { ...process.env, ...world.env } });
+  const synced = world.sync();
+  assert.equal(synced.status, 0, synced.stderr + synced.stdout);
+  assert.match(synced.stdout, /T-002 {2}PR #1 adopted/);
+  assert.equal(world.state().prs.length, 1, "no second PR is created for the same head");
+  assert.equal(world.events("T-002").filter((event) => event.stage === "pr").length, 1);
+});
+
+test("pr-sync retries a merge decision after human-approve already succeeded", (t) => {
+  const world = new PrWorld(t);
+  world.build("T-002", "work.txt", "changed\n", "MERGE");
+  assert.equal(world.sync().status, 0);
+  const mergeCommit = world.mergeOnGitHub(1, "reviewer");
+  world.repo.git("fetch", "-q", "origin");
+  world.factory("human-approve", "T-002", mergeCommit, "approved before the failure");
+  const retried = world.sync();
+  assert.equal(retried.status, 0, retried.stderr + retried.stdout);
+  assert.match(retried.stdout, /T-002 {2}merged/);
+  assert.equal(world.status("T-002"), "merged");
+  assert.equal(world.events("T-002").filter((event) => event.stage === "pr-decision").length, 1);
 });
 
 test("pr-sync fails closed when the remote default branch has work the coordinator lacks", (t) => {

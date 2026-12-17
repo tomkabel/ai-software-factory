@@ -147,10 +147,21 @@ function settle(id: string, prNumber: number, url: string): void {
     return;
   }
 
+  // `pr-decision` ends polling, so it is logged only once the ticket's own state change has
+  // succeeded. A failure before that leaves it unlogged and the next pr-sync retries.
   if (decision.decision === "CLOSED") {
-    logEvent(id, "pr-decision", event);
     factory(["set", id, "rejected", decision.reason]);
-    if (decision.kaizen) addKaizen(id, decision.kaizen);
+    logEvent(id, "pr-decision", event);
+    if (decision.kaizen) {
+      // The ticket is rejected now, so a failed kaizen cannot be retried; report it instead of hiding it.
+      try {
+        addKaizen(id, decision.kaizen);
+      } catch (error) {
+        outcomes.push({ id, result: "rejected, but the kaizen item was not filed",
+          detail: `${(error as Error).message} (item: ${decision.kaizen})`, url, error: true });
+        return;
+      }
+    }
     outcomes.push({ id, result: "rejected", detail: decision.reason, url });
     return;
   }
@@ -161,11 +172,11 @@ function settle(id: string, prNumber: number, url: string): void {
   if (!succeeds("git", ["cat-file", "-e", `${commit}^{commit}`])) {
     throw new StepError(`merge commit ${commit} of PR #${prNumber} is not reachable from ${remote}/${main}`);
   }
-  logEvent(id, "pr-decision", event);
-  factory(["human-approve", id, commit, decision.reason]);
+  if (!alreadyApproved(id, commit)) factory(["human-approve", id, commit, decision.reason]);
   const merged = factory(["merge", id, commit], { allowFail: true });
   const result = lastJson(merged.stdout).result;
   if (merged.status === 0) {
+    logEvent(id, "pr-decision", event);
     outcomes.push({ id, result: "merged", detail: `PR #${prNumber} by ${decision.by}, ${decision.latencyMinutes} min`, url });
     return;
   }
@@ -176,7 +187,15 @@ function settle(id: string, prNumber: number, url: string): void {
       : undefined;
   if (!why) throw new StepError(`factory merge failed (exit ${merged.status}): ${merged.stderr.trim() || merged.stdout.trim()}`);
   factory(["set", id, "needs-human", why]);
+  logEvent(id, "pr-decision", event);
   outcomes.push({ id, result: "needs human", detail: why, url, error: true });
+}
+
+/** A retry after a failed `merge` must not repeat a `human-approve` that already succeeded. */
+function alreadyApproved(id: string, commit: string): boolean {
+  const data = show(id);
+  const approval = (data.run?.events ?? []).findLast((item) => item.stage === "human-approval");
+  return data.ticket.status === "approved" && approval?.candidate === commit;
 }
 
 function addKaizen(id: string, item: string): void {
@@ -234,19 +253,27 @@ function open(id: string, data: ShowData, branch: string): void {
   }
   publishDefault();
   git("push", "--quiet", remote, `${candidate}:refs/heads/${head}`);
-  const dir = mkdtempSync(join(tmpdir(), "factory-pr-"));
-  let url: string;
-  try {
-    writeFileSync(join(dir, "body.md"), body);
-    url = gh("pr", "create", "--base", main, "--head", head, "--title", title, "--body-file", join(dir, "body.md"))
-      .split("\n").filter(Boolean).at(-1)!;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  // A previous run may have created the PR and failed before logging it; adopt that PR instead of
+  // opening a second one for the same head.
+  const existing = (JSON.parse(gh("pr", "list", "--head", head, "--state", "all", "--json", "number,url,headRefOid")) as
+    Array<{ number: number; url: string; headRefOid: string }>).filter((item) => item.headRefOid === candidate);
+  let created = existing.sort((first, second) => second.number - first.number)[0];
+  const adopted = created !== undefined;
+  if (!created) {
+    const dir = mkdtempSync(join(tmpdir(), "factory-pr-"));
+    let url: string;
+    try {
+      writeFileSync(join(dir, "body.md"), body);
+      url = gh("pr", "create", "--base", main, "--head", head, "--title", title, "--body-file", join(dir, "body.md"))
+        .split("\n").filter(Boolean).at(-1)!;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    created = JSON.parse(gh("pr", "view", url, "--json", "number,url,headRefOid")) as { number: number; url: string; headRefOid: string };
   }
-  const created = JSON.parse(gh("pr", "view", url, "--json", "number,url,headRefOid")) as { number: number; url: string; headRefOid: string };
   if (created.headRefOid !== candidate) throw new StepError(`PR ${created.url} head ${created.headRefOid} is not the candidate ${candidate}`);
   logEvent(id, "pr", { number: created.number, url: created.url, branch: head, head: candidate });
-  outcomes.push({ id, result: `PR #${created.number} opened`, url: created.url });
+  outcomes.push({ id, result: `PR #${created.number} ${adopted ? "adopted" : "opened"}`, url: created.url });
 }
 
 // ---------- main ----------

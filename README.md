@@ -367,8 +367,11 @@ improvements to the factory.
 
 Add `"pullRequests": {"remote": "origin", "branchPrefix": "factory/"}` to
 `factory/config.json` and run `factory pr-sync` after each line run (or on a timer).
-It opens a pull request for every ticket waiting on a person, with the request, spec,
-evaluator and approver verdicts and any hard escalation rules in the description.
+It opens a pull request for every ticket waiting on a person whose latest build passed
+evaluation, with the request, spec, evaluator and approver verdicts and any hard
+escalation rules in the description. Tickets that failed evaluation (for example
+`needs-human` after the last round) get no PR; review them with `/factory:approve` or
+`/factory:reject`.
 Merge the PR to accept it; close it to reject it, and your last comment becomes the
 reason. A `kaizen: <improvement>` comment line files a kaizen item, and `review: 15m`
 records how long your review took. The next `pr-sync` brings the GitHub merge through

@@ -7,17 +7,17 @@ disable-model-invocation: true
 
 # Reject $ARGUMENTS
 
-If `data.policy.pullRequests` is set (ADR 007) and the ticket's run record has a
-`pr` event without a later `pr-decision`, tell the user to close that PR with a
-comment instead and stop: `factory pr-sync` records the rejection, and a
-`kaizen: <improvement>` comment line becomes the kaizen item.
-
 The first argument is the ticket id. The remaining text is the rejection
 reason. Add a separate, actionable factory improvement that addresses the
 cause; do not restate the rejection reason as the kaizen item.
 
-1. Run `factory show <id> --json`. Confirm the ticket exists and is not already
-   `merged` or `rejected`. If it is terminal, stop without writing.
+1. Run `factory show <id> --json` and `factory config --json`. Confirm the ticket
+   exists and is not already `merged` or `rejected`. If it is terminal, stop
+   without writing. Then, if `data.policy.pullRequests` from the config is set
+   (ADR 007) and the run record from `show` has a `pr` event without a later
+   `pr-decision`, tell the user to close that PR with a comment instead and stop:
+   `factory pr-sync` records the rejection, and a `kaizen: <improvement>`
+   comment line becomes the kaizen item.
 2. Run `factory coordinator-status --json`. If an operation is already active,
    stop and report its identity; do not join an operation whose token was not
    supplied by its owner.

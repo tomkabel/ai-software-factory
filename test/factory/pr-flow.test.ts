@@ -29,6 +29,11 @@ test("polls an open PR and stops once it is decided", () => {
     { kind: "poll", branch: "build-1", pr: { number: 7, url: "https://x/pull/7", branch: "factory/T-001", head } });
   const decided: RunEvent = { at, stage: "pr-decision", number: 7, decision: "MERGED" };
   assert.match((planTicket("needs-human", [build, pass, merge, pr, decided]) as { reason: string }).reason, /already decided/);
+  // A PR opened before a newer build reviews superseded work and is never polled.
+  const rebuilt: RunEvent = { ...build, round: 2, branch: "build-2" };
+  for (const events of [[build, pass, merge, pr, rebuilt, pass, merge], [build, pass, merge, pr, decided, rebuilt, pass, merge]]) {
+    assert.match((planTicket("approved", events) as { reason: string }).reason, /predates the latest build/);
+  }
 });
 
 test("reads review time, kaizen and the note from comments; later comments win", () => {
@@ -38,6 +43,8 @@ test("reads review time, kaizen and the note from comments; later comments win",
   assert.equal(parseReviewMinutes("1h 5m"), 65);
   assert.equal(parseReviewMinutes("2h"), 120);
   assert.equal(parseReviewMinutes("soon"), undefined);
+  assert.equal(parseReviewMinutes("9".repeat(400)), undefined);
+  assert.equal(parseReviewMinutes(`${"9".repeat(20)}h`), undefined);
   assert.equal(parseReviewMinutes(""), undefined);
   const directives = readDirectives([
     { createdAt: "2020-01-01T00:10:00Z", body: "Wrong approach entirely.\nkaizen: spec writer must name the target file\nreview: 20m" },

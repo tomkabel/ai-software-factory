@@ -56,6 +56,10 @@ export function planTicket(status: string, events: RunEvent[]): Plan {
   const prAt = lastIndex(events, "pr");
   if (prAt >= 0) {
     const pr = events[prAt]! as unknown as RunEvent & PullRequestEvent;
+    // A newer build means this PR reviews superseded work; never keep polling it.
+    if (prAt < buildAt) {
+      return { kind: "skip", reason: `PR #${pr.number} predates the latest build; close it and resolve the ticket by hand` };
+    }
     const decided = events.slice(prAt).some((event) => event.stage === "pr-decision" && event.number === pr.number);
     if (decided) return { kind: "skip", reason: `PR #${pr.number} already decided` };
     return { kind: "poll", branch, pr: { number: pr.number, url: pr.url, branch: pr.branch, head: pr.head } };
@@ -81,7 +85,8 @@ const DIRECTIVE = /^\s*(review|kaizen)\s*:\s*(.*?)\s*$/i;
 export function parseReviewMinutes(value: string): number | undefined {
   const match = value.trim().match(/^(?:(\d+)\s*h(?:ours?|rs?)?)?\s*(?:(\d+)\s*(?:m|min|mins|minutes?)?)?$/i);
   if (!match || (match[1] === undefined && match[2] === undefined)) return undefined;
-  return Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0);
+  const minutes = Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0);
+  return Number.isSafeInteger(minutes) ? minutes : undefined;
 }
 
 export interface CommentDirectives {
