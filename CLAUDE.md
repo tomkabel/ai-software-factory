@@ -80,6 +80,7 @@ e2e tests that open the reader must answer arXiv requests with `page.route` (see
 - LLM calls go through `chat()` in `src/llm.ts`. Each request a test makes needs a fixture in `test/fixtures/llm/<key>.json`; a missing one fails with the exact path to create.
 - The fixture key is a SHA-256 of messages, temperature and maxTokens. The model is excluded on purpose, so a local `OPENROUTER_MODEL` never changes which fixture a test reads.
 - Keep the existing API shape; extend it only when the data model changes.
+- Run `ai-software-factory-code-review` on every pull request you open; a pull request must pass it before moving from draft to ready for review.
 
 ## The factory
 
