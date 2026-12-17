@@ -1,7 +1,7 @@
 {
   "name": "ai-software-factory",
   "owner": {
-    "name": "patchy631"
+    "name": "tomkabel"
   },
   "description": "The AI software factory plugin for Claude Code.",
   "plugins": [

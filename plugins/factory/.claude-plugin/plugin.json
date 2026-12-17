@@ -2,8 +2,8 @@
   "name": "factory",
   "version": "1.0.0",
   "description": "An AI software factory for Claude Code: tickets go in, specs, parallel builds in git worktrees, independent inspection, an approval gate and a merge queue, tested code comes out on main.",
-  "author": { "name": "patchy631" },
-  "repository": "https://github.com/patchy631/ai-software-factory",
+  "author": { "name": "tomkabel" },
+  "repository": "https://github.com/tomkabel/ai-software-factory",
   "license": "MIT",
   "keywords": ["factory", "agents", "worktrees", "merge-queue", "automation"]
 }
