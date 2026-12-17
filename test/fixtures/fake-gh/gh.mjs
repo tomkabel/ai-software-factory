@@ -11,6 +11,8 @@ if (!statePath || !remote) {
   process.exit(2);
 }
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : { prs: [], calls: [] };
+state.issues ??= [];
+state.labels ??= [];
 const save = () => writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
 const args = process.argv.slice(2);
 state.calls.push(args.join(" "));
@@ -60,6 +62,55 @@ if (group === "pr" && action === "view") {
   const fields = (option("--json") ?? "").split(",").filter(Boolean);
   save();
   console.log(JSON.stringify(Object.fromEntries(fields.map((field) => [field, pr[field] ?? null]))));
+  process.exit(0);
+}
+const findIssue = (ref) => {
+  const issue = state.issues.find((item) => item.number === Number(ref));
+  if (!issue) {
+    save();
+    console.error(`fake gh: no issue ${ref}`);
+    process.exit(1);
+  }
+  return issue;
+};
+if (group === "label" && action === "create") {
+  if (!state.labels.includes(args[2])) state.labels.push(args[2]);
+  save();
+  process.exit(0);
+}
+if (group === "issue" && action === "create") {
+  const label = option("--label");
+  if (!state.labels.includes(label)) {
+    save();
+    console.error(`fake gh: label ${label} does not exist`);
+    process.exit(1);
+  }
+  // Issues and pull requests share one number sequence on GitHub; keep them apart here.
+  const number = 1000 + state.issues.length + 1;
+  const url = `https://github.test/owner/repo/issues/${number}`;
+  state.issues.push({ number, url, state: "OPEN", title: option("--title"), labels: [label], assignee: option("--assignee"),
+    body: readFileSync(option("--body-file"), "utf8"), comments: [] });
+  save();
+  console.log(url);
+  process.exit(0);
+}
+if (group === "issue" && action === "list") {
+  const label = option("--label");
+  const fields = (option("--json") ?? "").split(",").filter(Boolean);
+  save();
+  console.log(JSON.stringify(state.issues.filter((issue) => !label || issue.labels.includes(label))
+    .map((issue) => Object.fromEntries(fields.map((field) => [field, issue[field] ?? null])))));
+  process.exit(0);
+}
+if (group === "issue" && action === "comment") {
+  findIssue(args[2]).comments.push({ body: readFileSync(option("--body-file"), "utf8"), createdAt: "2020-01-01T00:00:00Z",
+    author: { login: "factory" } });
+  save();
+  process.exit(0);
+}
+if (group === "issue" && action === "close") {
+  findIssue(args[2]).state = "CLOSED";
+  save();
   process.exit(0);
 }
 if (group === "api") {

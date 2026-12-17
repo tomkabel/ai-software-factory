@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { decide, planTicket, prBody, type PullRequestState, type RunEvent } from "./pr-flow.ts";
+import { DEFAULT_STALE_MINUTES, STUCK_LABEL, issueBody, issueTitle, readMarker, rejectReason, stuckState } from "./stuck.ts";
+import { decide, planTicket, prBody, readDirectives, type PullRequestState, type RunEvent } from "./pr-flow.ts";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "cli.ts");
 
@@ -276,14 +277,133 @@ function open(id: string, data: ShowData, branch: string): void {
   outcomes.push({ id, result: `PR #${created.number} ${adopted ? "adopted" : "opened"}`, url: created.url });
 }
 
+// ---------- stuck tickets (issues) ----------
+
+interface Issue { number: number; url: string; state: "OPEN" | "CLOSED"; body: string; comments?: Array<{ body: string; createdAt: string }> }
+
+let labelReady = false;
+
+function withBodyFile<T>(body: string, action: (file: string) => T): T {
+  const dir = mkdtempSync(join(tmpdir(), "factory-issue-"));
+  try {
+    writeFileSync(join(dir, "body.md"), body);
+    return action(join(dir, "body.md"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function comment(number: number, body: string): void {
+  withBodyFile(body, (file) => gh("issue", "comment", String(number), "--body-file", file));
+}
+
+function closeIssue(number: number, why: string): void {
+  comment(number, why);
+  gh("issue", "close", String(number));
+}
+
+function staleMinutes(): number {
+  const raw = process.env.FACTORY_STUCK_AFTER_MINUTES;
+  const value = raw === undefined ? DEFAULT_STALE_MINUTES : Number(raw);
+  if (!Number.isFinite(value) || value < 0) throw new StepError("FACTORY_STUCK_AFTER_MINUTES must be a non-negative number");
+  return value;
+}
+
+function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType<typeof planTicket> }>): void {
+  const issues = (JSON.parse(gh("issue", "list", "--label", STUCK_LABEL, "--state", "all", "--limit", "500",
+    "--json", "number,url,state,body,comments")) as Issue[])
+    .map((issue) => ({ ...issue, marker: readMarker(issue.body) }))
+    .filter((issue) => issue.marker)
+    .sort((first, second) => second.number - first.number);
+  const latest = new Map<string, (typeof issues)[number]>();
+  for (const issue of issues) if (!latest.has(issue.marker!.id)) latest.set(issue.marker!.id, issue);
+  const now = Date.now();
+  const limit = staleMinutes();
+  const stuckIds = new Set<string>();
+
+  for (const { id, data, plan } of tickets) {
+    const stuck = stuckState(id, data.ticket.status, data.run?.events ?? [], plan, now, limit);
+    if (!stuck) continue;
+    stuckIds.add(id);
+    const issue = latest.get(id);
+    try {
+      if (issue && issue.marker!.signature === stuck.signature) {
+        if (issue.state === "OPEN") {
+          outcomes.push({ id, result: `still stuck, issue #${issue.number} open`, url: issue.url });
+          continue;
+        }
+        const reason = rejectReason(issue.comments);
+        if (!reason) continue; // closed without reject: snoozed until the ticket gets stuck anew
+        if (dryRun) {
+          outcomes.push({ id, result: `would reject from issue #${issue.number}`, detail: reason, url: issue.url });
+          continue;
+        }
+        factory(["set", id, "rejected", `rejected in issue #${issue.number}: ${reason}`]);
+        const kaizen = readDirectives(issue.comments).kaizen;
+        if (kaizen) {
+          try {
+            addKaizen(id, kaizen);
+          } catch (error) {
+            outcomes.push({ id, result: "rejected, but the kaizen item was not filed",
+              detail: `${(error as Error).message} (item: ${kaizen})`, url: issue.url, error: true });
+            continue;
+          }
+        }
+        outcomes.push({ id, result: "rejected", detail: `issue #${issue.number}: ${reason}`, url: issue.url });
+        continue;
+      }
+      const input = { id, title: data.ticket.title, status: data.ticket.status, stuck };
+      if (dryRun) {
+        outcomes.push({ id, result: "would open a stuck issue", detail: stuck.reason });
+        continue;
+      }
+      if (issue?.state === "OPEN") closeIssue(issue.number, `Superseded: ${id} is stuck for a new reason.`);
+      if (!labelReady) {
+        gh("label", "create", STUCK_LABEL, "--color", "B60205", "--description", "Factory ticket waiting on a person", "--force");
+        labelReady = true;
+      }
+      const url = withBodyFile(issueBody(input), (file) => gh("issue", "create", "--title", issueTitle(input),
+        "--label", STUCK_LABEL, "--assignee", "@me", "--body-file", file)).split("\n").filter(Boolean).at(-1)!;
+      outcomes.push({ id, result: "stuck, issue opened", detail: stuck.reason, url });
+    } catch (error) {
+      outcomes.push({ id, result: "error", detail: (error as Error).message, error: true });
+    }
+  }
+
+  // An open issue whose ticket moved on closes itself.
+  for (const [id, issue] of latest) {
+    if (issue.state !== "OPEN" || stuckIds.has(id)) continue;
+    const status = tickets.find((ticket) => ticket.id === id)?.data.ticket.status ?? statusOf(id);
+    if (dryRun) {
+      outcomes.push({ id, result: `would close resolved issue #${issue.number}`, url: issue.url });
+      continue;
+    }
+    try {
+      closeIssue(issue.number, `Resolved: ${id} is now \`${status}\`.`);
+      outcomes.push({ id, result: `issue #${issue.number} resolved (${status})`, url: issue.url });
+    } catch (error) {
+      outcomes.push({ id, result: "error", detail: (error as Error).message, error: true });
+    }
+  }
+}
+
+function statusOf(id: string): string {
+  try {
+    return show(id).ticket.status;
+  } catch {
+    return "unknown";
+  }
+}
+
 // ---------- main ----------
 
+const WATCHED = new Set(["approved", "needs-human", "specced", "building", "reviewing"]);
 const board = factoryJson<Array<{ status: string; tickets: Array<{ id: string }> }>>(["board"]);
-const waiting = board.filter(({ status }) => status === "approved" || status === "needs-human").flatMap(({ tickets }) => tickets);
-const plans = waiting.map(({ id }) => {
+const watched = board.filter(({ status }) => WATCHED.has(status)).flatMap(({ tickets }) => tickets).map(({ id }) => {
   const data = show(id);
   return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
 });
+const plans = watched.filter(({ data }) => data.ticket.status === "approved" || data.ticket.status === "needs-human");
 
 // Decisions first, so the default branch already carries merged work before new PRs open.
 for (const { id, plan } of plans) {
@@ -301,6 +421,16 @@ for (const { id, data, plan } of plans) {
   } catch (error) {
     outcomes.push({ id, result: "error", detail: (error as Error).message, error: true });
   }
+}
+// Re-read after the PR pass: merges and rejections above change what is stuck.
+const settled = watched.map(({ id }) => {
+  const data = show(id);
+  return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
+}).filter(({ data }) => WATCHED.has(data.ticket.status));
+try {
+  syncStuck(settled);
+} catch (error) {
+  outcomes.push({ id: "-", result: "error checking stuck tickets", detail: (error as Error).message, error: true });
 }
 if (!outcomes.length) outcomes.push({ id: "-", result: "nothing waiting on a person" });
 finish();
