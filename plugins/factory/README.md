@@ -28,6 +28,7 @@ Then, in Claude Code, run `/factory:init`.
 | `hooks/` | The edit check (`PostToolUse`) and the builder's stop cord (`SubagentStop`) |
 | `bin/factory` | The CLI, on the PATH of Claude's Bash tool while the plugin is enabled |
 | `scripts/cli.ts` | The CLI itself: ledger, ticket selection, escalation rules, merge queue, reports |
+| `scripts/intake.ts` | `factory intake`: files tickets from the repository's plans via `factory/intake.json` sources (ADR 008) |
 | `scripts/listen-issues.sh` | Turns GitHub issues labeled `factory` into tickets and runs them |
 | `templates/` | What `/factory:init` copies into a repository |
 
@@ -93,6 +94,12 @@ recomputes the policy against the current default branch immediately before
 merging. A required human review is recorded with `human-approve`; the receipt
 is pinned to the candidate commit and policy digest, so a changed branch needs
 another review.
+
+`factory intake [--apply] [--json]` reads `factory/intake.json`, runs each
+source command with the ledger on stdin, and files one ticket per item whose
+`<source>#<id>` key no ticket carries as `source:` yet. It is a dry run without
+`--apply`, never starts a run, and files through `factory add`, so a second run
+files nothing. The source contract is in `docs/decisions/008-plan-intake.md`.
 
 ## Notes for changing it
 

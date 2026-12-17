@@ -267,10 +267,21 @@ export function verifyFactoryCheckpoint(commonDir: string, checkout: string): vo
   assertFactoryCheckpoint(coordinatorPaths(commonDir).stateDir, checkout);
 }
 
+// `git worktree list` reports a submodule's main worktree as its gitdir
+// (`<super>/.git/modules/<name>`); resolve such entries to the real top level.
+function worktreeTopLevel(entry: string): string {
+  const path = resolve(entry);
+  try {
+    return realpathSync(git(path, "rev-parse", "--show-toplevel"));
+  } catch {
+    return path;
+  }
+}
+
 function worktreeRoots(commonDir: string): Set<string> {
   const listing = git(commonDir, "worktree", "list", "--porcelain", "-z");
   return new Set(listing.split("\0").filter((entry) => entry.startsWith("worktree "))
-    .map((entry) => resolve(entry.slice("worktree ".length))));
+    .map((entry) => worktreeTopLevel(entry.slice("worktree ".length))));
 }
 
 function bootIdentity(): string {

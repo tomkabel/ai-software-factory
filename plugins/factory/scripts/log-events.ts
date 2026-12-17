@@ -1,11 +1,19 @@
-type PublicLogStage = "build" | "evaluate" | "approve";
+type PublicLogStage = "build" | "evaluate" | "approve" | "pr" | "pr-decision";
 
-type FieldKind = "positive integer" | "non-empty string";
+type FieldKind = "positive integer" | "non-negative integer" | "non-empty string" | "boolean" | "commit";
 
 const EVENT_SHAPES: Record<PublicLogStage, Record<string, FieldKind | readonly string[]>> = {
   build: { round: "positive integer", branch: "non-empty string", worktree: "non-empty string" },
   evaluate: { round: "positive integer", verdict: ["PASS", "FAIL"], feedback: "non-empty string" },
-  approve: { decision: ["MERGE", "ESCALATE"], reason: "non-empty string" },
+  approve: { decision: ["MERGE", "ESCALATE"], reason: "non-empty string", mustEscalate: "boolean" },
+  // ADR 007: the pull request that carries a ticket to human review, and what the person decided on it.
+  pr: { number: "positive integer", url: "non-empty string", branch: "non-empty string", head: "commit" },
+  "pr-decision": { number: "positive integer", decision: ["MERGED", "CLOSED"], by: "non-empty string",
+    head: "commit", latencyMinutes: "non-negative integer", reviewMinutes: "non-negative integer", reason: "non-empty string" },
+};
+
+const OPTIONAL_FIELDS: Partial<Record<PublicLogStage, readonly string[]>> = {
+  "pr-decision": ["reviewMinutes"],
 };
 
 function invalid(stage: string, message: string): never {
@@ -27,6 +35,25 @@ function validateField(stage: string, name: string, value: unknown, kind: FieldK
     return;
   }
 
+  if (kind === "non-negative integer") {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+      invalid(stage, `"${name}" must be a non-negative integer`);
+    }
+    return;
+  }
+
+  if (kind === "commit") {
+    if (typeof value !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value)) {
+      invalid(stage, `"${name}" must be a full commit id`);
+    }
+    return;
+  }
+
+  if (kind === "boolean") {
+    if (typeof value !== "boolean") invalid(stage, `"${name}" must be a boolean`);
+    return;
+  }
+
   if (typeof value !== "string" || value.trim().length === 0) {
     invalid(stage, `"${name}" must be a non-empty string`);
   }
@@ -34,7 +61,7 @@ function validateField(stage: string, name: string, value: unknown, kind: FieldK
 
 export function parseLogEvent(stage: string, json?: string): Record<string, unknown> {
   if (!Object.prototype.hasOwnProperty.call(EVENT_SHAPES, stage)) {
-    throw new Error(`unsupported log stage "${stage}"; expected build, evaluate, or approve`);
+    throw new Error(`unsupported log stage "${stage}"; expected ${Object.keys(EVENT_SHAPES).join(", ")}`);
   }
 
   const shape = EVENT_SHAPES[stage as PublicLogStage];
@@ -60,8 +87,10 @@ export function parseLogEvent(stage: string, json?: string): Record<string, unkn
     }
   }
 
+  const optional = OPTIONAL_FIELDS[stage as PublicLogStage] ?? [];
   for (const [key, kind] of Object.entries(shape)) {
     if (!Object.prototype.hasOwnProperty.call(data, key)) {
+      if (optional.includes(key)) continue;
       invalid(stage, `missing required field "${key}"`);
     }
     validateField(stage, key, data[key], kind);
