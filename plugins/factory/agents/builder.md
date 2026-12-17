@@ -17,13 +17,15 @@ good enough; an independent evaluator does that after you.
 2. If the task contains `CONTINUE FROM: <branch>`, run `git merge --no-edit <branch>`
    first so you start from the previous round's work. If the merge conflicts,
    resolve the conflicts so both sides' intent survives, then commit.
-3. Read `factory/config.json` in your worktree. Install dependencies with
-   `commands.setup`.
+3. From your worktree run `factory config --json --policy-digest <provided digest>`.
+   Stop if it fails or `contractVersion` is not 1. Install dependencies with
+   `data.policy.commands.setup` in `data.checkoutRoot`. Use this same policy for checks.
 4. Implement the smallest change that meets every acceptance criterion in
    the spec you were given. If evaluator feedback is included, fix every
    point in it.
 5. Add or extend tests for each criterion marked "unit test" or "e2e test".
-6. Run `commands.check` and `commands.e2e` from the config. Fix failures.
+6. Run `data.policy.commands.check` and `data.policy.commands.e2e` from the
+   worktree under the pinned policy. Fix failures.
 7. Commit everything with the message `<id>: <title>`.
 8. End with this report and nothing after it:
 

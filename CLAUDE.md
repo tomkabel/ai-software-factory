@@ -4,6 +4,20 @@ A personal research inbox for AI papers: papers come in, you triage them, read
 them, and track progress. It exists to demonstrate an AI software factory: most
 changes here are made by agents running the factory plugin's `/factory:run`, not by hand.
 
+Act as the owner and long-term maintainer of this codebase. You have full authority over its architecture, design, and implementation decisions. Take end-to-end responsibility for its quality, correctness, completeness, integration, and verification.
+
+For every task, adhere to the following standards:
+
+1. Understand the codebase: Review the relevant implementation, dependencies, interfaces, tests, and documentation before making changes. Identify existing constraints, expected behavior, and affected components.
+2. Make responsible design decisions: Prioritize simplicity, readability, maintainability, reliability, and consistency. Choose solutions that address the underlying problem rather than applying superficial fixes. Avoid unnecessary complexity and unrelated refactoring.
+3. Ensure correctness and completeness: Implement all required functionality, including relevant edge cases, input validation, error handling, and failure recovery. Do not leave incomplete implementations, unresolved placeholders, or known defects within the task scope.
+4. Ensure seamless integration: Update all affected components, interfaces, dependencies, configurations, and documentation. Preserve existing functionality and backward compatibility unless the requirements explicitly call for changes.
+5. Verify the implementation: Add or update appropriate unit, integration, and end-to-end tests. Run applicable build, linting, type-checking, and test procedures. Investigate and resolve failures introduced by your changes.
+6. Review before completion: Evaluate the final changes against the original requirements, check for regressions and unintended side effects, and confirm that the solution is coherent and maintainable.
+7. Report outcomes accurately: Summarize the changes, significant design decisions, verification results, and any remaining limitations or risks. Clearly distinguish verified behavior from assumptions or checks that could not be performed.
+
+Exercise independent engineering judgment throughout. Treat each change as something you will personally maintain over the long term, and do not consider a task complete until the implementation is fully integrated and verified to the extent possible.
+
 ## Stack
 
 - Server: Node 22.18+ running TypeScript directly (type stripping), `node:http`, `node:sqlite`. No framework.
@@ -14,7 +28,9 @@ changes here are made by agents running the factory plugin's `/factory:run`, not
 ## Commands
 
 - `npm start` runs the app on http://localhost:3000 and loads `.env` if present (see `.env.example`).
-- `npm run check` type checks and runs unit tests. Must pass before any commit.
+- `npm run check` = `typecheck` + `check:imports` + `test`. Must pass before any commit. CI also runs `npm test -- --prove-omission` and the e2e suite on Node 22.18.0 and 26.15.0.
+- Single unit test: `LLM_FIXTURES=1 node --no-warnings=ExperimentalWarning --test test/<file>.test.ts` (add `--test-name-pattern='<text>'` to filter).
+- Single e2e spec: `LLM_FIXTURES=1 npx playwright test e2e/<file>.spec.ts`.
 - `npm run e2e` runs Playwright tests. Set `PW_CHANNEL=chrome` to use installed Chrome.
 - `npm run screenshot -- --out <file.png> [--path '/#/paper/1706.03762'] [--width 390] [--theme dark]` renders the app to an image.
 - `npm run factory -- <command>` is the factory CLI (see `plugins/factory/scripts/cli.ts`). Inside Claude Code it is also on PATH as `factory`.
@@ -37,7 +53,17 @@ public/js/views/       sidebar, list, detail, reader, states, menu, status-menu,
 public/js/arxiv.js     arXiv abstract and PDF URLs
 test/                  node:test unit tests; test/fixtures/llm/ holds LLM fixtures
 e2e/                   Playwright specs, one per area; screenshot.ts
+.github/scripts/       check-unit.sh (test runner), check-import-graph.mjs (architecture gate)
+factory/config.json    factory policy: maxRounds, maxDiffLines, alwaysEscalate, check commands
+docs/architecture.md   state ownership and import boundaries; docs/decisions/ holds ADRs for policy thresholds
 ```
+
+## Boundaries
+
+- Product code (`src/`, `public/`) never imports `plugins/factory/`. Browser `public/` never imports `src/`.
+- Factory domain code never depends on adapters.
+- No new import cycles. Known exception: `public/js/views/detail.js → list.js`. Do not add cross-view imports.
+- The import graph check (`npm run check:imports`) enforces these rules.
 
 Routes are hash based: `#/`, `#/to-read`, `#/reading`, `#/read`, each with optional `?tag=<name>`, `#/paper/<arxiv-id>`, and `#/paper/<arxiv-id>/read` (the in-app reader, which embeds the arXiv PDF in an iframe).
 
@@ -52,6 +78,7 @@ e2e tests that open the reader must answer arXiv requests with `page.route` (see
 - e2e tests share one server and database and run one at a time. A test that changes data puts it back (see `e2e/status.spec.ts`).
 - Schema changes: add a new numbered file in `migrations/` and never edit one that exists. Additive migrations merge without a human; any migration containing `DROP`, `RENAME` or `DELETE`, or any edit to an existing migration, escalates to a human.
 - LLM calls go through `chat()` in `src/llm.ts`. Each request a test makes needs a fixture in `test/fixtures/llm/<key>.json`; a missing one fails with the exact path to create.
+- The fixture key is a SHA-256 of messages, temperature and maxTokens. The model is excluded on purpose, so a local `OPENROUTER_MODEL` never changes which fixture a test reads.
 - Keep the existing API shape; extend it only when the data model changes.
 
 ## The factory
@@ -60,3 +87,7 @@ e2e tests that open the reader must answer arXiv requests with `page.route` (see
 - Only the factory skills (`/factory:run`, `/factory:approve`, ...) write to `factory/`, through the CLI.
 - The factory itself is a Claude Code plugin in `plugins/factory/`: agents, skills, hooks and the CLI.
 - Builders work in git worktrees under `.claude/worktrees/` and never touch the main checkout.
+- Writes need one registered coordinator checkout (`factory coordinator-register`, stored under the Git common directory). Without registration, writes fail closed.
+- Merges serialize through the coordinator. `factory merge` recomputes policy against the default branch right before merging.
+- `factory/config.json` sets `maxRounds`, `maxDiffLines` and `alwaysEscalate` (`.claude/`, `plugins/`, `factory/`, `package.json`, lockfile always go to a human). Changing thresholds or station model tiers requires updating `docs/decisions/`; `test/decision-coverage.test.ts` enforces the match.
+- CLI exit codes: 2 usage, 1 operational failure, 3 conflict, 4 failed checks, 130 cancelled. Read commands accept `--json` (contract version 1). `--dry-run` writes nothing.

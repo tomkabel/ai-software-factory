@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseLogEvent } from "../../plugins/factory/scripts/log-events.ts";
+
+test("accepts the documented build, evaluation and approval event shapes", () => {
+  assert.deepEqual(parseLogEvent("build", '{"round":2,"branch":"worktree-123","worktree":"/tmp/worktree"}'), {
+    round: 2, branch: "worktree-123", worktree: "/tmp/worktree",
+  });
+  assert.deepEqual(parseLogEvent("evaluate", '{"round":1,"verdict":"PASS","feedback":"All criteria passed"}'), {
+    round: 1, verdict: "PASS", feedback: "All criteria passed",
+  });
+  assert.deepEqual(parseLogEvent("approve", '{"decision":"ESCALATE","reason":"Review the migration"}'), {
+    decision: "ESCALATE", reason: "Review the migration",
+  });
+});
+
+test("rejects unknown and internal stages", () => {
+  for (const stage of ["unknown", "status", "merge"]) {
+    assert.throws(() => parseLogEvent(stage, "{}"), new RegExp(`unsupported log stage.*${stage}`));
+  }
+});
+
+test("rejects malformed, non-object, incomplete and extra-field payloads", () => {
+  for (const [stage, json, message] of [
+    ["build", "{", /not valid JSON/],
+    ["build", "null", /JSON object/],
+    ["build", "[]", /JSON object/],
+    ["build", undefined, /expected JSON/],
+    ["build", '{"round":1,"branch":"main"}', /missing required field "worktree"/],
+    ["approve", '{"decision":"MERGE","reason":"ok","actor":"operator"}', /unexpected field "actor"/],
+  ] as const) {
+    assert.throws(() => parseLogEvent(stage, json), message);
+  }
+});
+
+test("validates positive rounds, non-empty text and closed decision values", () => {
+  for (const [stage, json, message] of [
+    ["build", '{"round":0,"branch":"feature","worktree":"/tmp/w"}', /"round" must be a positive integer/],
+    ["build", '{"round":1.5,"branch":"feature","worktree":"/tmp/w"}', /"round" must be a positive integer/],
+    ["build", '{"round":1,"branch":" ","worktree":"/tmp/w"}', /"branch" must be a non-empty string/],
+    ["evaluate", '{"round":1,"verdict":"pass","feedback":"ok"}', /"verdict" must be one of PASS, FAIL/],
+    ["approve", '{"decision":"MAYBE","reason":"ok"}', /"decision" must be one of MERGE, ESCALATE/],
+    ["approve", '{"decision":"MERGE","reason":""}', /"reason" must be a non-empty string/],
+  ] as const) {
+    assert.throws(() => parseLogEvent(stage, json), message);
+  }
+});

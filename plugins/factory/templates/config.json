@@ -2,11 +2,17 @@
   "defaultBranch": "main",
   "maxParallel": 3,
   "maxRounds": 2,
+  "models": {
+    "spec-writer": "opus",
+    "builder": "sonnet",
+    "evaluator": "opus",
+    "approver": "opus"
+  },
   "commands": {
     "setup": "true",
     "check": "true",
     "e2e": "true",
-    "screenshot": "true"
+    "screenshot": null
   },
   "editChecks": {},
   "alwaysEscalate": [
