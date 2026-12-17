@@ -6,4 +6,8 @@ if [ "${1-}" = pr-sync ]; then
   shift
   exec node --no-warnings=ExperimentalWarning "$here/../scripts/pr-sync.ts" "$@"
 fi
+if [ "${1-}" = intake ]; then
+  shift
+  exec node --no-warnings=ExperimentalWarning "$here/../scripts/intake.ts" "$@"
+fi
 exec node --no-warnings=ExperimentalWarning "$here/../scripts/cli.ts" "$@"

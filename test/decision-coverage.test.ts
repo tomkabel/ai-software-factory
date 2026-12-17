@@ -48,6 +48,7 @@ test("station model tiers and workflow decisions remain documented", () => {
   const mergeDecision = readDecision("005-merge-and-ci.md");
   assert.match(coordinatorDecision, /one operator-designated local checkout/i);
   assert.match(mergeDecision, /hosted CI as an additional clean-checkout verification gate/i);
+  assert.ok(readDecision("008-plan-intake.md").includes("`factory/intake.json`"), "008 must name factory/intake.json");
 });
 
 test("protected path policy remains covered by the coordinator decision", () => {
