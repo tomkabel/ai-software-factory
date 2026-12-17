@@ -27,6 +27,9 @@ jobs:
       CI_RESULTS_DIR: ci-results
     steps:
       - uses: actions/checkout@v4
+        with:
+          # test/factory/history.test.ts replays legacy rejections from Git history (commit 736c655).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}

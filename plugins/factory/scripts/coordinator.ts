@@ -777,15 +777,41 @@ function assertTaggedProcessesQuiescent(operation: ActiveOperation): void {
       if (fields[0] === "Z" || fields[0] === "X") continue;
       if (!/^\d+$/.test(fields[19] ?? "")) throw new FactoryError(`invalid identity for pid ${entry}`, 3);
       if (BigInt(fields[19]!) < BigInt(operation.ownerStart)) continue;
-      if (readFileSync(`${path}/environ`, "utf8").split("\0").includes(tag)) {
+      const start = fields[19]!;
+      if (readTaggedEnviron(path, { pid: Number(entry), start, bootId: operation.ownerBootId }).includes(tag)) {
         throw new FactoryError(`operation child cannot be proven quiescent: tagged pid ${entry} is alive`, 3);
       }
     } catch (error) {
       if (error instanceof FactoryError) throw error;
-      if (!["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "")) {
-        throw new FactoryError(`operation child liveness cannot be verified for pid ${entry}`, 3);
+      const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+      if (!["ENOENT", "ESRCH"].includes(code)) {
+        throw new FactoryError(`operation child liveness cannot be verified for pid ${entry} (${processName(path)}: ${code})`, 3);
       }
     }
+  }
+}
+
+// An unrelated process caught between fork and exec (or a setuid exec) can deny /proc/<pid>/environ with EACCES
+// for a short window. Retry with backoff (about 0.6 s in total) and treat the denial as resolved once that exact
+// process identity is dead. A live process that keeps denying access stays unverifiable and the caller fails closed.
+function readTaggedEnviron(path: string, target: ProcessIdentity): string[] {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return readFileSync(`${path}/environ`, "utf8").split("\0");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EACCES") throw error;
+      if (processIdentityState(target) === "dead") return [];
+      if (attempt >= 6) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * 2 ** attempt);
+    }
+  }
+}
+
+function processName(path: string): string {
+  try {
+    return readFileSync(`${path}/comm`, "utf8").trim();
+  } catch {
+    return "unknown";
   }
 }
 
