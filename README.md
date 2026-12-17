@@ -363,6 +363,24 @@ Read the branch diff and the evidence screenshot, then run
 `/factory:approve <id>` or `/factory:reject <id> <reason>`. Rejection reasons are worth writing carefully, because they become
 improvements to the factory.
 
+### Reviewing on GitHub instead (pull requests)
+
+Add `"pullRequests": {"remote": "origin", "branchPrefix": "factory/"}` to
+`factory/config.json` and run `factory pr-sync` after each line run (or on a timer).
+It opens a pull request for every ticket waiting on a person whose latest build passed
+evaluation, with the request, spec, evaluator and approver verdicts and any hard
+escalation rules in the description. Tickets that failed evaluation (for example
+`needs-human` after the last round) get no PR; review them with `/factory:approve` or
+`/factory:reject`.
+Merge the PR to accept it; close it to reject it, and your last comment becomes the
+reason. A `kaizen: <improvement>` comment line files a kaizen item, and `review: 15m`
+records how long your review took. The next `pr-sync` brings the GitHub merge through
+`factory merge`, so the merge checks and the ledger stay the same. Needs an
+authenticated `gh`. Tickets that wait on you without a PR (failed inspection, an infrastructure stop,
+a run that died) get a `factory:stuck` issue assigned to you instead; close it with
+`reject: <reason>` to reject the ticket, or without to snooze it. See
+`docs/decisions/007-pull-request-review-gate.md`.
+
 ### Improving the factory (kaizen)
 
 [`factory/kaizen.md`](factory/kaizen.md) is the backlog for the factory
@@ -597,7 +615,7 @@ Linked worktrees use the primary checkout's policy; see [the CLI contract](plugi
 | `editChecks` | `*.ts`: `tsc`, `*.js` and `*.mjs`: `node --check` | Per-file checks run after every edit, keyed by glob. `{file}` is replaced with the edited path. Keep them fast. |
 | `migrations.path` | `migrations/` | Where schema migrations live. Leave out `migrations` if your project has none. |
 | `migrations.destructive` | `\b(DROP\|RENAME\|DELETE)\b` | A regular expression. A new migration that matches it goes to a person. |
-| `alwaysEscalate` | `.claude/`, `.claude-plugin/`, `plugins/`, `factory/`, `package.json`, `package-lock.json` | Path prefixes that always go to a person |
+| `alwaysEscalate` | `.claude/`, `.claude-plugin/`, `plugins/`, `factory/`, `package.json`, `package-lock.json` | Exact paths, `dir/` prefixes or globs (`*`, `?`, `**/`, `**`; anchored to the repo-relative path) that always go to a person |
 | `maxDiffLines` | `400` | Diffs larger than this go to a person |
 
 For comparison, a small Python project with a `Makefile`, Alembic
