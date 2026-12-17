@@ -2,6 +2,7 @@
 
 - Status: Accepted for the planned supervised path.
 - Decision: Use one operator-designated local checkout as the sole coordinator for factory records and publication. Admit one active factory execution. Builder worktrees may edit product files but never write coordinator state.
+- Protected-path policy: Escalate `.claude/`, `.claude-plugin/`, `plugins/`, `factory/`, `package.json` and `package-lock.json`. The starter template uses the narrower `.claude/` and `factory/` defaults; repository owners must review the full list when adopting the template.
 - Context: Existing factory state lives inside each checkout. A linked-worktree probe showed separate locks and ledgers, so a shared lock alone would not make multiple state stores safe. The project has a small historical ticket volume and no measured sustained contention.
 - Alternatives: Keep per-worktree ledgers, which permits conflicting histories. Add a distributed lease or network coordinator, which expands failure modes and deployment scope. Replace the records with SQLite transactions, which still cannot make Git and paid calls atomic.
 - Rationale: One local authority has the smallest ownership surface and is reversible. Effective capacity remains one until contention data and a tested ownership protocol justify change.
