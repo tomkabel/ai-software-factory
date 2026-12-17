@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/patchy631/ai-software-factory?color=blue"></a>
-  <a href="https://github.com/patchy631/ai-software-factory/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/patchy631/ai-software-factory?logo=github"></a>
-  <a href="https://github.com/patchy631/ai-software-factory/network/members"><img alt="GitHub forks" src="https://img.shields.io/github/forks/patchy631/ai-software-factory?logo=github"></a>
-  <a href="https://github.com/patchy631/ai-software-factory/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/patchy631/ai-software-factory"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/tomkabel/ai-software-factory?color=blue"></a>
+  <a href="https://github.com/tomkabel/ai-software-factory/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/tomkabel/ai-software-factory?logo=github"></a>
+  <a href="https://github.com/tomkabel/ai-software-factory/network/members"><img alt="GitHub forks" src="https://img.shields.io/github/forks/tomkabel/ai-software-factory?logo=github"></a>
+  <a href="https://github.com/tomkabel/ai-software-factory/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/tomkabel/ai-software-factory"></a>
   <a href="plugins/factory/"><img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-D97757?logo=claude&logoColor=white"></a>
   <a href="#requirements"><img alt="Node 22.18 or later" src="https://img.shields.io/badge/node-%3E%3D22.18-339933?logo=node.js&logoColor=white"></a>
 </p>
@@ -287,7 +287,7 @@ cutover gate.
 ### Install and check the starting point
 
 ```bash
-git clone https://github.com/patchy631/ai-software-factory.git
+git clone https://github.com/tomkabel/ai-software-factory.git
 cd ai-software-factory
 npm ci
 npx playwright install chromium   # or set PW_CHANNEL=chrome to use your installed Chrome
@@ -478,7 +478,7 @@ project's language, because the CLI and the hooks use them.
 From the root of your repository:
 
 ```bash
-claude plugin marketplace add patchy631/ai-software-factory --scope project
+claude plugin marketplace add tomkabel/ai-software-factory --scope project
 claude plugin install factory@ai-software-factory --scope project
 ```
 
@@ -489,7 +489,7 @@ them still runs the `install` line once, because Claude Code doesn't download
 a plugin just because the project settings enable it.
 
 To pin a version, add a git ref to the source:
-`patchy631/ai-software-factory#<tag or commit>`.
+`tomkabel/ai-software-factory#<tag or commit>`.
 
 Third-party plugins don't update on their own. To pick up a newer version,
 run `claude plugin marketplace update ai-software-factory`, then
@@ -673,7 +673,7 @@ need.
 
 | Path | What it is |
 | --- | --- |
-| `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace, so `claude plugin marketplace add patchy631/ai-software-factory` works |
+| `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace, so `claude plugin marketplace add tomkabel/ai-software-factory` works |
 | `plugins/factory/` | The factory plugin |
 | `plugins/factory/agents/` | The four stations: `spec-writer`, `builder`, `evaluator`, `approver` |
 | `plugins/factory/skills/` | `/factory:run` (the line supervisor), `board`, `approve`, `reject`, `add`, and `init`, which sets up a new repository |

@@ -13,7 +13,7 @@ The full guide is the [repository README](../../README.md).
 From the root of your repository:
 
 ```bash
-claude plugin marketplace add patchy631/ai-software-factory --scope project
+claude plugin marketplace add tomkabel/ai-software-factory --scope project
 claude plugin install factory@ai-software-factory --scope project
 ```
 
