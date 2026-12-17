@@ -38,6 +38,10 @@ Then these rules replace the matching steps below:
   --max-budget-usd` wrapper (`data.policy.supervisedCanary.maxBudgetUsd`). If a
   station reports a budget or turn limit stop, `set <id> needs-human "<why>"`.
 - Stop at `approved`: step 6 ends the run and step 7 is replaced as written there.
+- Run every station in the foreground: never launch a subagent in the background,
+  and never end your turn while a station is still running. The session runs as
+  `claude -p`, which exits when you end your turn, so a background station's report
+  is lost and the ticket is left in `building` or `reviewing` with no record.
 
 You are the line supervisor. You never write product code yourself. You move
 tickets between stations, hand each station exactly what it needs, record
