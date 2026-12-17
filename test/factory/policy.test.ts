@@ -95,6 +95,22 @@ test("policy validation rejects malformed fields and accepts only ignored coordi
     [{ alwaysEscalate: ["../elsewhere"] }, /alwaysEscalate/],
     [{ migrations: { path: "migrations/", destructive: "[" } }, /regular expression/],
     [{ models: { builder: "opus" } }, /must match the installed agent/],
+    [{ supervisedCanary: { enabled: false, maxBudgetUsd: 5, stopAt: "approved" } }, /supervisedCanary.enabled must be true/],
+    [{ supervisedCanary: { maxBudgetUsd: 5, stopAt: "approved" } }, /supervisedCanary.enabled must be true/],
+    [{ supervisedCanary: { enabled: true, maxBudgetUsd: 0, stopAt: "approved" } }, /supervisedCanary.maxBudgetUsd/],
+    [{ supervisedCanary: { enabled: true, maxBudgetUsd: -1, stopAt: "approved" } }, /supervisedCanary.maxBudgetUsd/],
+    [{ supervisedCanary: { enabled: true, maxBudgetUsd: "5", stopAt: "approved" } }, /supervisedCanary.maxBudgetUsd/],
+    [{ supervisedCanary: { enabled: true, stopAt: "approved" } }, /supervisedCanary.maxBudgetUsd/],
+    [{ supervisedCanary: { enabled: true, maxBudgetUsd: 5, stopAt: "merged" } }, /supervisedCanary.stopAt/],
+    [{ supervisedCanary: { enabled: true, maxBudgetUsd: 5 } }, /supervisedCanary.stopAt/],
+    [{ supervisedCanary: { enabled: true, maxBudgetUsd: 5, stopAt: "approved", autoMerge: true } }, /supervisedCanary.autoMerge is not supported/],
+    [{ supervisedCanary: true }, /supervisedCanary must be an object/],
+    [{ pullRequests: true }, /pullRequests must be an object/],
+    [{ pullRequests: { branchPrefix: "factory/" } }, /pullRequests.remote/],
+    [{ pullRequests: { remote: "bad remote", branchPrefix: "factory/" } }, /pullRequests.remote must be a Git remote name/],
+    [{ pullRequests: { remote: "origin" } }, /pullRequests.branchPrefix/],
+    [{ pullRequests: { remote: "origin", branchPrefix: "bad..prefix/" } }, /pullRequests.branchPrefix must form valid Git branch names/],
+    [{ pullRequests: { remote: "origin", branchPrefix: "factory/", autoMerge: true } }, /pullRequests.autoMerge is not supported/],
   ] as const) {
     repo.write(path, baseline);
     editPolicy(repo, patch);
@@ -120,6 +136,44 @@ test("policy validation rejects malformed fields and accepts only ignored coordi
   assert.match(repo.cli(["config"]).stderr, /local config.commands.check/);
   repo.write(local, '{"commands":{},"maxRounds":99}');
   assert.match(repo.cli(["config"]).stderr, /local config.maxRounds is not supported/);
+});
+
+test("pullRequests is absent by default, joins the digest only when set, and null equals absent", (context) => {
+  const repo = new FactoryRepo();
+  context.after(() => repo.dispose());
+  const path = "factory/config.json";
+  const baseline = readFileSync(join(repo.root, path), "utf8");
+  const absent = config(repo);
+  assert.equal(Object.hasOwn(absent.policy, "pullRequests"), false, "an unset key must not change existing digests");
+  editPolicy(repo, { pullRequests: null });
+  assert.equal(config(repo).policyDigest, absent.policyDigest);
+  repo.write(path, baseline);
+  editPolicy(repo, { pullRequests: { remote: "origin", branchPrefix: "factory/" } });
+  const enabled = config(repo);
+  assert.deepEqual(enabled.policy.pullRequests, { remote: "origin", branchPrefix: "factory/" });
+  assert.notEqual(enabled.policyDigest, absent.policyDigest);
+});
+
+test("supervisedCanary defaults to null, joins the policy digest, and null equals absent", (context) => {
+  const repo = new FactoryRepo();
+  context.after(() => repo.dispose());
+  const path = "factory/config.json";
+  const baseline = readFileSync(join(repo.root, path), "utf8");
+  const absent = config(repo);
+  assert.equal(absent.policy.supervisedCanary, null);
+  editPolicy(repo, { supervisedCanary: null });
+  assert.equal(config(repo).policyDigest, absent.policyDigest);
+  repo.write(path, baseline);
+  editPolicy(repo, { supervisedCanary: { enabled: true, maxBudgetUsd: 5.5, stopAt: "approved" } });
+  const enabled = config(repo);
+  assert.deepEqual(enabled.policy.supervisedCanary, { enabled: true, maxBudgetUsd: 5.5, stopAt: "approved" });
+  assert.notEqual(enabled.policyDigest, absent.policyDigest);
+  repo.write(path, baseline);
+  editPolicy(repo, { supervisedCanary: { enabled: true, maxBudgetUsd: 6, stopAt: "approved" } });
+  assert.notEqual(config(repo).policyDigest, enabled.policyDigest);
+  const stale = repo.cli(["config", "--json", "--policy-digest", absent.policyDigest]);
+  assert.equal(stale.status, 3);
+  assert.match(stale.stderr, /policy drift/);
 });
 
 test("edit and builder hooks run coordinator checks in the worker and reject a stale session pin", (context) => {
@@ -186,7 +240,7 @@ test("dry runs leave records, HEAD, index and pending reconciliation markers unc
   const before = ledger.map((file) => readFileSync(join(repo.root, file)));
   const beforeStatus = repo.git("status", "--porcelain");
   for (const args of [["add", "--title", "preview"], ["set", "T-002", "building"], ["commit-ledger"],
-    ["merge", "T-002", "feature"], ["log", "T-002", "approve", '{"decision":"MERGE","reason":"preview"}']]) {
+    ["merge", "T-002", "feature"], ["log", "T-002", "approve", '{"decision":"MERGE","reason":"preview","mustEscalate":false}']]) {
     const result = repo.cli([...args, "--json", "--dry-run"]);
     assert.equal(result.status, 0, result.stderr);
     const { data, warnings } = JSON.parse(result.stdout);
@@ -209,4 +263,16 @@ test("dry runs leave records, HEAD, index and pending reconciliation markers unc
   assert.deepEqual(readdirSync(join(repo.root, "factory/runs")), ["T-001.json"]);
   assert.equal(repo.git("rev-parse", "HEAD"), head);
   assert.equal(repo.git("status", "--porcelain"), beforeStatus);
+});
+
+test("alwaysEscalate accepts globs and still rejects paths that leave the repository", (context) => {
+  const repo = new FactoryRepo();
+  context.after(() => repo.dispose());
+  const globs = ["src/lib/x/**/*.server.ts", "docker-compose*.yml", "docs/LISA_3_*", "a?.txt"];
+  editPolicy(repo, { alwaysEscalate: [".claude/", "package.json", ...globs] });
+  assert.deepEqual(config(repo).policy.alwaysEscalate, [".claude/", "package.json", ...globs]);
+  editPolicy(repo, { alwaysEscalate: ["src/**/../x.ts"] });
+  const rejected = repo.cli(["config", "--json"]);
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /alwaysEscalate/);
 });

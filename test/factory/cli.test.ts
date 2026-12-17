@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { FactoryRepo } from "./harness.ts";
+import { FactoryRepo, plugin } from "./harness.ts";
 
 function smoke(repo: FactoryRepo, executable?: string): void {
   const result = repo.cli(["preflight", "--json"], executable);
@@ -121,7 +121,8 @@ test("P6 rejects unknown stages and malformed payloads without creating a run", 
   const repo = new FactoryRepo();
   t.after(() => repo.dispose());
   for (const [stage, payload] of [["anything", '{"verdict":"PASS"}'], ["merge", "{}"], ["build", '{"round":1}'],
-    ["evaluate", '{"round":1,"verdict":"pass","feedback":""}'], ["approve", '{"decision":"MERGE","reason":"yes","stage":"merge"}']]) {
+    ["evaluate", '{"round":1,"verdict":"pass","feedback":""}'], ["approve", '{"decision":"MERGE","reason":"yes","stage":"merge"}'],
+    ["approve", '{"decision":"MERGE","reason":"yes"}'], ["approve", '{"decision":"MERGE","reason":"yes","mustEscalate":"no"}']]) {
     const result = repo.cli(["log", "T-002", stage, payload]);
     assert.equal(result.status, 2, result.stderr);
     assert.equal(result.stdout, "");
@@ -249,4 +250,63 @@ test("escalation-check and merge share policy and require commit-pinned human ap
   const approval = run.events.findLast((event: { stage: string }) => event.stage === "human-approval");
   assert.equal(approval.candidate, repo.git("rev-parse", "feature"));
   assert.match(approval.policyDigest, /^sha256:[a-f0-9]{64}$/);
+});
+
+const canarySpec = `# T-002: Ready work
+
+## Goal
+Improve the fixture behavior for a user.
+
+## Acceptance criteria
+1. The expected behavior is visible (check: unit test)
+2. The invalid case is rejected (check: e2e test)
+3. The visual result is clear (check: screenshot)
+
+## Out of scope
+- Unrelated product changes
+
+## Files likely to change
+- src/feature.ts: implement the behavior
+
+## Needs human
+no
+`;
+
+test("spec-accept works as an operation-exec child through the exported operation token", (t) => {
+  const repo = new FactoryRepo();
+  t.after(() => repo.dispose());
+  const executable = join(plugin, "bin/factory");
+  const outside = repo.cli(["spec-accept", "T-002", "--content", canarySpec]);
+  assert.equal(outside.status, 2, "no flags and no env token still fails closed");
+  assert.equal(readFileSync(join(repo.root, "factory/specs/T-002.md"), "utf8"), "# Example specification\n");
+  const accepted = repo.cli(["operation-exec", "--json", "--", executable, "spec-accept", "T-002", "--json", "--content", canarySpec]);
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.equal(readFileSync(join(repo.root, "factory/specs/T-002.md"), "utf8"), canarySpec);
+  assert.equal(repo.git("status", "--porcelain=v1", "--", "factory/"), "");
+  assert.equal(JSON.parse(repo.cli(["coordinator-status", "--json"]).stdout).data.activeOperation, null);
+  // kaizen-add shares the fallback: the child gets past token validation and fails on the ticket status (1), not usage (2).
+  const kaizen = repo.cli(["operation-exec", "--", executable, "kaizen-add", "T-002", "--item", "Check the fixture"]);
+  assert.notEqual(kaizen.status, 0);
+  assert.match(kaizen.stderr, /kaizen-add requires T-002 to be rejected/);
+  assert.doesNotMatch(kaizen.stderr, /requires --operation-id/);
+  assert.equal(JSON.parse(repo.cli(["coordinator-status", "--json"]).stdout).data.activeOperation, null);
+});
+
+test("an operation token in the environment is rejected for a process that is not the owner's direct child", (t) => {
+  const repo = new FactoryRepo();
+  t.after(() => repo.dispose());
+  const executable = join(plugin, "bin/factory");
+  const begun = repo.cli(["operation-begin", "--supervisor-pid", String(process.pid), "--json"]);
+  assert.equal(begun.status, 0, begun.stderr);
+  const operation = JSON.parse(begun.stdout).data.operation;
+  const env = { FACTORY_OPERATION_ID: operation.operationId, FACTORY_OPERATION_GENERATION: String(operation.generation),
+    FACTORY_OPERATION_REVISION: operation.expectedRevision };
+  // The shell stays between this process and the CLI, so the CLI's parent is not the owner.
+  const grandchild = repo.cli(["-c", '"$0" "$@"; exit $?', executable, "spec-accept", "T-002", "--content", canarySpec], "/bin/sh", { env });
+  assert.equal(grandchild.status, 3, grandchild.stderr);
+  assert.match(grandchild.stderr, /only the live operation supervisor or its direct child/);
+  assert.equal(readFileSync(join(repo.root, "factory/specs/T-002.md"), "utf8"), "# Example specification\n");
+  const direct = repo.cli(["spec-accept", "T-002", "--content", canarySpec], executable, { env });
+  assert.equal(direct.status, 0, direct.stderr);
+  assert.equal(readFileSync(join(repo.root, "factory/specs/T-002.md"), "utf8"), canarySpec);
 });

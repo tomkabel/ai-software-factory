@@ -237,7 +237,40 @@ function matchNumstat(names: NameStatusRecord[], stats: NumstatRecord[]): Inspec
   return files;
 }
 
+const globCache = new Map<string, RegExp>();
+
+// `**/` = zero or more directories, `**` = any characters, `*` = any except `/`, `?` = one except `/`.
+function globRegExp(glob: string): RegExp {
+  let cached = globCache.get(glob);
+  if (cached) return cached;
+  let source = "";
+  for (let index = 0; index < glob.length; index += 1) {
+    const char = glob[index]!;
+    if (char === "*") {
+      if (glob[index + 1] === "*") {
+        if (glob[index + 2] === "/") {
+          source += "(?:[^/]+/)*";
+          index += 2;
+        } else {
+          source += ".*";
+          index += 1;
+        }
+      } else {
+        source += "[^/]*";
+      }
+    } else if (char === "?") {
+      source += "[^/]";
+    } else {
+      source += char.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+    }
+  }
+  cached = new RegExp(`^${source}$`, "s");
+  globCache.set(glob, cached);
+  return cached;
+}
+
 function protectedHit(path: string, protectedPath: string): boolean {
+  if (/[*?]/.test(protectedPath)) return globRegExp(protectedPath).test(path);
   if (protectedPath.endsWith("/")) return path.startsWith(protectedPath);
   return path === protectedPath;
 }

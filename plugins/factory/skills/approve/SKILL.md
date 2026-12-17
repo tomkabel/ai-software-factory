@@ -7,6 +7,10 @@ disable-model-invocation: true
 
 # Approve $ARGUMENTS
 
+If `data.policy.pullRequests` is set (ADR 007) and the ticket's run record has a
+`pr` event without a later `pr-decision`, tell the user to merge that PR instead
+and stop: merging on GitHub is the approval, and `factory pr-sync` records it.
+
 The `factory` command is the factory CLI. Run it from the repository root.
 
 First run `factory config --json`; require `contractVersion: 1` and pass
@@ -14,7 +18,8 @@ First run `factory config --json`; require `contractVersion: 1` and pass
 
 1. Run `factory show <id> --json` and find the branch of the last `build` event in
    `data.run.events`. If `data.ticket.status` is not `needs-human` or has no build, say so
-   and stop.
+   and stop. When `data.policy.supervisedCanary.enabled === true` (ADR 006), also
+   accept `approved`.
 2. Run `factory preflight --json`. If it fails, print the problems and stop.
 3. Run `factory human-approve <id> <branch> "<reason reviewed by the person>"`.
    This records the exact candidate commit and policy digest. If the branch
