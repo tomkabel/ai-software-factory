@@ -31,10 +31,15 @@ if (values.help) {
 const dryRun = values["dry-run"] ?? false;
 let ROOT = resolve(values.root ?? process.cwd());
 
-function factory(args: string[], { allowFail, timeout = 600_000 }: { allowFail?: boolean; timeout?: number } = {}):
-  { status: number; stdout: string; stderr: string } {
+// Only these read commands (a subset of READS in cli.ts) get a deadline. Every other command writes the ledger
+// or holds a coordinator reservation (`merge` runs policy checks), and a timed-out write can stop partway through,
+// so those run untimed.
+const READ_COMMANDS = new Set(["config", "board", "show", "escalation-check", "coordinator-status"]);
+
+function factory(args: string[], { allowFail }: { allowFail?: boolean } = {}): { status: number; stdout: string; stderr: string } {
   const result = spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", CLI, ...args], {
-    cwd: ROOT, encoding: "utf8", env: process.env, timeout,
+    cwd: ROOT, encoding: "utf8", env: process.env,
+    timeout: READ_COMMANDS.has(args[0]!) ? 600_000 : undefined,
   });
   if (result.error) throw result.error;
   const outcome = { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
@@ -193,8 +198,7 @@ function settle(id: string, prNumber: number, url: string): void {
     throw new StepError(`merge commit ${commit} of PR #${prNumber} is not reachable from ${remote}/${main}`);
   }
   if (!alreadyApproved(id, commit)) factory(["human-approve", id, commit, decision.reason]);
-  // Merge owns a coordinator reservation while running policy checks with no fixed duration.
-  const merged = factory(["merge", id, commit], { allowFail: true, timeout: 0 });
+  const merged = factory(["merge", id, commit], { allowFail: true });
   const result = lastJson(merged.stdout).result;
   if (merged.status === 0) {
     logEvent(id, "pr-decision", event);
