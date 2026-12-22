@@ -668,7 +668,7 @@ need.
 | Every edit fails the edit check before dependencies are installed | Make the `editChecks` command pass quietly without dependencies, for example `test ! -d node_modules \|\| npx --no-install tsc --noEmit -p .`. |
 | A builder finishes with failing checks and the line didn't stop it | Make sure the plugin is enabled in that session and you haven't kept an old copy of `builder-gate.sh` in `.claude/settings.json` (see [Moving from a copied kit](#moving-from-a-copied-kit)). |
 
-If you interrupt `factory merge` with Ctrl-C, Git leaves `MERGE_HEAD` on the main checkout and the coordinator operation stays active. Recover with `factory operation-recover` before retrying the merge.
+If you interrupt `factory merge` with Ctrl-C, Git leaves `MERGE_HEAD` on the main checkout and the coordinator operation stays active. In the main checkout, run `git merge --abort` if `MERGE_HEAD` exists (`git rev-parse --verify -q MERGE_HEAD` prints a hash). That discards the interrupted merge's staged result. Then run `factory operation-recover` before retrying the merge.
 
 ## Repo map
 

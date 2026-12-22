@@ -19,8 +19,17 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [[ -n "$cwd" ]]; then cd "$cwd" || exit 2; fi
 [[ -z "$file" || ! -f "$file" ]] && exit 0
 
-# Outside a factory-enabled repository there are no editChecks to run.
-resolved=$("$here/../bin/factory" config --file="$file" --json) || exit 0
+# Outside a git repository there are no editChecks to run.
+git -C "$(dirname "$file")" rev-parse --show-toplevel >/dev/null 2>&1 || exit 0
+errlog=$(mktemp) || exit 2
+trap 'rm -f "$errlog"' EXIT
+if ! resolved=$("$here/../bin/factory" config --file="$file" --json 2>"$errlog"); then
+  # A checkout without factory/config.json is not factory-enabled. Any other failure must reach the agent.
+  grep -q 'not found\. Run /factory:init' "$errlog" && exit 0
+  echo "Edit check could not read the factory policy for $file:" >&2
+  head -n 30 "$errlog" >&2
+  exit 2
+fi
 root=$(jq -er 'select(.contractVersion == 1) | .data.checkoutRoot' <<<"$resolved") || exit 2
 rel=$(jq -er '.data.editedPath' <<<"$resolved") || exit 2
 checks=$(jq -r '.data.policy.editChecks | to_entries[] | [.key, .value] | join("\t")' <<<"$resolved") || exit 2

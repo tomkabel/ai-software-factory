@@ -452,8 +452,8 @@ export function registerCoordinator(commonDir: string, checkout: string, expecte
       instanceId: existing?.instanceId ?? randomUUID(),
     };
     const previousRegistration = existing;
-    atomicWrite(paths.registration, registration);
     try {
+      atomicWrite(paths.registration, registration);
       if (originUrlValue) writeDesignatedCheckout(originUrlValue, {
         commonDir: paths.commonDir, checkout: canonicalCheckout, branch: expectedBranch, generation: registration.generation,
       });

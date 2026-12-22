@@ -75,12 +75,9 @@ function files(root: string, directory: string, extension: string): string[] {
 }
 
 function gitPathExists(root: string, commit: string, path: string): boolean {
-  try {
-    git(root, "cat-file", "-e", `${commit}:${path}`);
-    return true;
-  } catch {
-    return false;
-  }
+  // ls-tree prints nothing for a path the commit lacks and fails only for an unusable commit; that failure must
+  // surface instead of reading as a deleted ticket.
+  return git(root, "ls-tree", "-z", "--name-only", commit, "--", path).length > 0;
 }
 
 function historyEvents(root: string, ticketPath: string, id: string, current: ReturnType<typeof parseTicket>, recordedAt: string): {

@@ -318,7 +318,8 @@ function staleMinutes(): number {
   return value;
 }
 
-function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType<typeof planTicket> }>): void {
+function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType<typeof planTicket> }>,
+  unreadable: ReadonlySet<string>): void {
   const issues = (JSON.parse(gh("issue", "list", "--label", STUCK_LABEL, "--state", "all", "--limit", "500",
     "--json", "number,url,state,body,comments")) as Issue[])
     .map((issue) => ({ ...issue, marker: readMarker(issue.body) }))
@@ -381,7 +382,8 @@ function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType
 
   // An open issue whose ticket moved on closes itself.
   for (const [id, issue] of latest) {
-    if (issue.state !== "OPEN" || stuckIds.has(id)) continue;
+    // A ticket whose run record could not be read has no known status, so its issue stays open.
+    if (issue.state !== "OPEN" || stuckIds.has(id) || unreadable.has(id)) continue;
     const status = tickets.find((ticket) => ticket.id === id)?.data.ticket.status ?? statusOf(id);
     if (dryRun) {
       outcomes.push({ id, result: `would close resolved issue #${issue.number}`, url: issue.url });
@@ -408,12 +410,14 @@ function statusOf(id: string): string {
 
 const WATCHED = new Set(["approved", "needs-human", "specced", "building", "reviewing"]);
 const board = factoryJson<Array<{ status: string; tickets: Array<{ id: string }> }>>(["board"]);
+const unreadable = new Set<string>();
 const watched = board.filter(({ status }) => WATCHED.has(status)).flatMap(({ tickets }) => tickets).flatMap(({ id }) => {
   try {
     const data = show(id);
     return [{ id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) }];
   } catch (error) {
     outcomes.push({ id, result: "error", detail: (error as Error).message, error: true });
+    unreadable.add(id);
     return [];
   }
 });
@@ -442,7 +446,7 @@ const settled = watched.map(({ id }) => {
   return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
 }).filter(({ data }) => WATCHED.has(data.ticket.status));
 try {
-  syncStuck(settled);
+  syncStuck(settled, unreadable);
 } catch (error) {
   outcomes.push({ id: "-", result: "error checking stuck tickets", detail: (error as Error).message, error: true });
 }
