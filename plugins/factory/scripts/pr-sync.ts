@@ -36,10 +36,11 @@ let ROOT = resolve(values.root ?? process.cwd());
 // so those run untimed.
 const READ_COMMANDS = new Set(["config", "board", "show", "escalation-check", "coordinator-status"]);
 
-function factory(args: string[], { allowFail }: { allowFail?: boolean } = {}): { status: number; stdout: string; stderr: string } {
+function factory(args: string[], { allowFail, untimed }: { allowFail?: boolean; untimed?: boolean } = {}):
+  { status: number; stdout: string; stderr: string } {
   const result = spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", CLI, ...args], {
     cwd: ROOT, encoding: "utf8", env: process.env,
-    timeout: READ_COMMANDS.has(args[0]!) ? 600_000 : undefined,
+    timeout: !untimed && READ_COMMANDS.has(args[0]!) ? 600_000 : undefined,
   });
   if (result.error) throw result.error;
   const outcome = { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
@@ -49,8 +50,8 @@ function factory(args: string[], { allowFail }: { allowFail?: boolean } = {}): {
   return outcome;
 }
 
-function factoryJson<T>(args: string[]): T {
-  const envelope = JSON.parse(factory([...args, "--json"]).stdout) as Envelope<T>;
+function factoryJson<T>(args: string[], options: { untimed?: boolean } = {}): T {
+  const envelope = JSON.parse(factory([...args, "--json"], options).stdout) as Envelope<T>;
   if (envelope.contractVersion !== 1) throw new StepError(`unexpected factory contract version ${envelope.contractVersion}`);
   return envelope.data;
 }
@@ -84,9 +85,6 @@ interface Policy { defaultBranch: string; pullRequests?: { remote: string; branc
 interface ShowData { ticket: { id: string; title: string; status: string }; markdown: string; spec: string | null;
   run: { events: RunEvent[] } | null }
 
-const config = factoryJson<{ coordinatorRoot: string; policy: Policy }>(["config"]);
-ROOT = config.coordinatorRoot;
-const policy = config.policy;
 const outcomes: Outcome[] = [];
 
 function finish(): never {
@@ -97,6 +95,20 @@ function finish(): never {
   process.exit(outcomes.some((outcome) => outcome.error) ? 1 : 0);
 }
 
+// A failed run-level read ends the run with the JSON summary (and exit 1) instead of an uncaught exception.
+function readOrFinish<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    outcomes.push({ id: "-", result: "error reading factory state", detail: describeError(error), error: true });
+    finish();
+  }
+}
+
+const config = readOrFinish(() => factoryJson<{ coordinatorRoot: string; policy: Policy }>(["config"]));
+ROOT = config.coordinatorRoot;
+const policy = config.policy;
+
 if (!policy.pullRequests) {
   outcomes.push({ id: "-", result: "pull requests are disabled (factory/config.json has no pullRequests)" });
   finish();
@@ -105,7 +117,7 @@ const { remote, branchPrefix } = policy.pullRequests!;
 const main = policy.defaultBranch;
 const tracking = `refs/remotes/${remote}/${main}`;
 
-const status = factoryJson<{ activeOperation: unknown }>(["coordinator-status"]);
+const status = readOrFinish(() => factoryJson<{ activeOperation: unknown }>(["coordinator-status"]));
 if (status.activeOperation) {
   outcomes.push({ id: "-", result: "coordinator busy with an operation; try again later", error: true });
   finish();
@@ -230,8 +242,9 @@ function addKaizen(id: string, item: string): void {
   const { operationId, generation } = begun.data.operation;
   const revision = begun.data.operation.expectedRevision;
   const finish = () => {
+    // Untimed: a deadline here could abandon the operation before operation-finish runs.
     const current = factoryJson<{ activeOperation: { operationId: string; generation: number; expectedRevision: string } | null }>(
-      ["coordinator-status"]).activeOperation;
+      ["coordinator-status"], { untimed: true }).activeOperation;
     if (current?.operationId === operationId) {
       factory(["operation-finish", "--operation-id", operationId, "--generation", String(current.generation),
         "--revision", current.expectedRevision, "--json"]);
@@ -436,14 +449,17 @@ function statusOf(id: string): string {
 // ---------- main ----------
 
 const WATCHED = new Set(["approved", "needs-human", "specced", "building", "reviewing"]);
-const board = factoryJson<Array<{ status: string; tickets: Array<{ id: string }> }>>(["board"]);
+const board = readOrFinish(() => factoryJson<Array<{ status: string; tickets: Array<{ id: string }> }>>(["board"]));
 const unreadable = new Set<string>();
+function loadTicket(id: string) {
+  const data = show(id);
+  return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
+}
 const watched = board.filter(({ status }) => WATCHED.has(status)).flatMap(({ tickets }) => tickets).flatMap(({ id }) => {
   try {
-    const data = show(id);
-    return [{ id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) }];
+    return [loadTicket(id)];
   } catch (error) {
-    outcomes.push({ id, result: "error", detail: (error as Error).message, error: true });
+    outcomes.push({ id, result: "error", detail: describeError(error), error: true });
     unreadable.add(id);
     return [];
   }
@@ -468,10 +484,17 @@ for (const { id, data, plan } of plans) {
   }
 }
 // Re-read after the PR pass: merges and rejections above change what is stuck.
-const settled = watched.map(({ id }) => {
-  const data = show(id);
-  return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
-}).filter(({ data }) => WATCHED.has(data.ticket.status));
+// A ticket that cannot be re-read is reported and kept out of the stuck-issue closure, but the others still sync.
+const settled: ReturnType<typeof loadTicket>[] = [];
+for (const { id } of watched) {
+  try {
+    const ticket = loadTicket(id);
+    if (WATCHED.has(ticket.data.ticket.status)) settled.push(ticket);
+  } catch (error) {
+    outcomes.push({ id, result: "error", detail: describeError(error), error: true });
+    unreadable.add(id);
+  }
+}
 try {
   syncStuck(settled, unreadable);
 } catch (error) {
