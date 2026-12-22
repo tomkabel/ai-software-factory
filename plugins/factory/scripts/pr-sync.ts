@@ -31,13 +31,14 @@ if (values.help) {
 const dryRun = values["dry-run"] ?? false;
 let ROOT = resolve(values.root ?? process.cwd());
 
-function factory(args: string[], options: { allowFail?: boolean } = {}): { status: number; stdout: string; stderr: string } {
+function factory(args: string[], { allowFail, timeout = 600_000 }: { allowFail?: boolean; timeout?: number } = {}):
+  { status: number; stdout: string; stderr: string } {
   const result = spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", CLI, ...args], {
-    cwd: ROOT, encoding: "utf8", env: process.env, timeout: 600_000,
+    cwd: ROOT, encoding: "utf8", env: process.env, timeout,
   });
   if (result.error) throw result.error;
   const outcome = { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
-  if (outcome.status !== 0 && !options.allowFail) {
+  if (outcome.status !== 0 && !allowFail) {
     throw new StepError(`factory ${args[0]} failed (exit ${outcome.status}): ${outcome.stderr.trim() || outcome.stdout.trim()}`);
   }
   return outcome;
@@ -49,11 +50,16 @@ function factoryJson<T>(args: string[]): T {
   return envelope.data;
 }
 
+function isTimeout(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+}
+
 function run(command: string, args: string[], input?: string): string {
   try {
     return execFileSync(command, args, { cwd: ROOT, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], timeout: 120_000,
       env:{ ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } }).trimEnd();
   } catch (error) {
+    if (isTimeout(error)) throw error;
     const err = error as { stderr?: string; stdout?: string; message: string };
     throw new StepError(`${command} ${args.slice(0, 2).join(" ")} failed: ${(err.stderr || err.stdout || err.message).trim()}`);
   }
@@ -65,7 +71,7 @@ const gh = (...args: string[]) => run("gh", args);
 function succeeds(command: string, args: string[]): boolean {
   const result = spawnSync(command, args, { cwd: ROOT, stdio: "ignore", timeout: 120_000 });
   // A hung probe is an operational failure, not a negative answer.
-  if (result.error && (result.error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw result.error;
+  if (isTimeout(result.error)) throw result.error;
   return result.status === 0;
 }
 
@@ -99,9 +105,18 @@ if (status.activeOperation) {
   outcomes.push({ id: "-", result: "coordinator busy with an operation; try again later", error: true });
   finish();
 }
-if (!dryRun && !succeeds("gh", ["auth", "status"])) {
-  outcomes.push({ id: "-", result: "gh is not authenticated; run gh auth login", error: true });
-  finish();
+if (!dryRun) {
+  let authenticated: boolean;
+  try {
+    authenticated = succeeds("gh", ["auth", "status"]);
+  } catch (error) {
+    outcomes.push({ id: "-", result: "error checking gh authentication", detail: describeError(error), error: true });
+    finish();
+  }
+  if (!authenticated) {
+    outcomes.push({ id: "-", result: "gh is not authenticated; run gh auth login", error: true });
+    finish();
+  }
 }
 
 function fetchDefault(): void {
@@ -121,7 +136,8 @@ function logEvent(id: string, stage: string, payload: Record<string, unknown>): 
 function closedBy(number: number): string | undefined {
   try {
     return gh("api", `repos/{owner}/{repo}/issues/${number}`, "--jq", ".closed_by.login") || undefined;
-  } catch {
+  } catch (error) {
+    if (isTimeout(error)) throw error;
     return undefined;
   }
 }
@@ -177,7 +193,8 @@ function settle(id: string, prNumber: number, url: string): void {
     throw new StepError(`merge commit ${commit} of PR #${prNumber} is not reachable from ${remote}/${main}`);
   }
   if (!alreadyApproved(id, commit)) factory(["human-approve", id, commit, decision.reason]);
-  const merged = factory(["merge", id, commit], { allowFail: true });
+  // Merge owns a coordinator reservation while running policy checks with no fixed duration.
+  const merged = factory(["merge", id, commit], { allowFail: true, timeout: 0 });
   const result = lastJson(merged.stdout).result;
   if (merged.status === 0) {
     logEvent(id, "pr-decision", event);

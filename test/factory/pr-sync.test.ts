@@ -10,6 +10,28 @@ import { FactoryRepo, plugin } from "./harness.ts";
 
 const fakeGh = resolve(fileURLToPath(import.meta.url), "../../fixtures/fake-gh/gh.mjs");
 
+// Shorten the selected deadline in the sync process only, leaving the real CLI
+// and fake gh children untouched. A command with no deadline remains unbounded.
+function syncWithShortDeadline(world: PrWorld, target: "auth" | "api" | "merge", ...args: string[]) {
+  const preload = `
+    import childProcess from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    const target = ${JSON.stringify(target)};
+    for (const method of ["execFileSync", "spawnSync"]) {
+      const original = childProcess[method];
+      childProcess[method] = (file, args, options) => {
+        const matches = target === "merge"
+          ? file === process.execPath && args[2] === "merge"
+          : file === "gh" && args[0] === target;
+        return original(file, args, matches && options.timeout ? { ...options, timeout: 1 } : options);
+      };
+    }
+    syncBuiltinESMExports();
+  `;
+  return world.repo.cli(["--import", `data:text/javascript,${encodeURIComponent(preload)}`,
+    join(plugin, "scripts/pr-sync.ts"), ...args], process.execPath, { env: world.env });
+}
+
 interface FakePr {
   number: number; state: string; headRefName: string; headRefOid: string; body: string; createdAt: string;
   mergedAt: string | null; closedAt: string | null; mergeCommit: { oid: string } | null; mergedBy: { login: string } | null;
@@ -183,6 +205,15 @@ test("pr-sync: an escalation becomes a PR; closing it rejects the ticket and fil
   world.update(2, { state: "CLOSED", closedAt: "2020-01-01T02:00:00Z", closedBy: "closer", comments: [
     { body: "Wrong approach, the file belongs elsewhere.\nkaizen: spec writer names the target file\nreview: 1h", createdAt: "2020-01-01T01:59:00Z",
       author: { login: "closer" } }] });
+  const timedOut = syncWithShortDeadline(world, "api", "--json");
+  assert.equal(timedOut.status, 1, timedOut.stderr);
+  const outcomes = JSON.parse(timedOut.stdout).data.outcomes;
+  const failure = outcomes.find((outcome: { id: string }) => outcome.id === "T-003");
+  assert.equal(failure.error, true);
+  assert.match(failure.detail, /ETIMEDOUT/);
+  assert.equal(world.status("T-003"), "needs-human");
+  assert.ok(!world.events("T-003").some((event) => event.stage === "pr-decision"));
+
   const closed = world.sync();
   assert.equal(closed.status, 0, closed.stderr + closed.stdout);
   assert.match(closed.stdout, /T-003 {2}rejected: PR #2 closed by closer: Wrong approach, the file belongs elsewhere\./);
@@ -219,7 +250,7 @@ test("pr-sync retries a merge decision after human-approve already succeeded", (
   const mergeCommit = world.mergeOnGitHub(1, "reviewer");
   world.repo.git("fetch", "-q", "origin");
   world.factory("human-approve", "T-002", mergeCommit, "approved before the failure");
-  const retried = world.sync();
+  const retried = syncWithShortDeadline(world, "merge");
   assert.equal(retried.status, 0, retried.stderr + retried.stdout);
   assert.match(retried.stdout, /T-002 {2}merged/);
   assert.equal(world.status("T-002"), "merged");
@@ -252,6 +283,19 @@ test("pr-sync is a no-op without the pullRequests policy and refuses an unauthen
   const refused = world.repo.cli(["pr-sync"], undefined, { env: { ...world.env, FAKE_GH_UNAUTHENTICATED: "1" } });
   assert.equal(refused.status, 1);
   assert.match(refused.stdout, /gh is not authenticated/);
+});
+
+test("pr-sync reports a timed-out gh authentication probe in JSON", (t) => {
+  const world = new PrWorld(t);
+  const result = syncWithShortDeadline(world, "auth", "--json");
+  assert.equal(result.status, 1, result.stderr);
+  const envelope = JSON.parse(result.stdout);
+  assert.equal(envelope.contractVersion, 1);
+  const [outcome] = envelope.data.outcomes;
+  assert.equal(outcome.error, true);
+  assert.equal(outcome.result, "error checking gh authentication");
+  assert.match(outcome.detail, /ETIMEDOUT/);
+  assert.ok(!existsSync(world.statePath));
 });
 
 interface FakeIssue { number: number; state: string; title: string; body: string; labels: string[]; assignee: string;
