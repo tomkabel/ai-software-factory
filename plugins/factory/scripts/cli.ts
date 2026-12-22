@@ -20,10 +20,19 @@
 //   log <id> <stage> [json]         append an event to the ticket's run record
 //   escalation-check <branch>       hard rules the approver must respect (JSON)
 //   merge <id> <branch>             merge one approved branch (the merge queue)
-//   commit-ledger [message]         commit changes under factory/
-//   report                          yield, rework and escalation numbers
+//   commit-ledger                   fail (exit 3) on pending factory/ changes, else print "nothing to commit"
+//   report [--as-of <UTC instant>]  yield, rework and escalation numbers
+//   coordinator-status              read the coordinator registration and operation state
+//   coordinator-register            register this checkout as the coordinator (state lives under the Git common directory)
+//   migrate-ledger --dry-run|--check|--write  plan, verify or apply the legacy ledger migration
+//   operation-begin, operation-exec, operation-handoff, operation-resume, operation-cancel, operation-finish,
+//   operation-recover, operation-child-register, operation-child-unregister
+//                                   manage the coordinator operation that typed writes run under
 //   pr-sync                         open PRs for tickets awaiting a person; record merged/closed PRs
 //                                   (separate entry point: scripts/pr-sync.ts, ADR 007)
+//
+//   Read commands accept --json (contract version 1: { contractVersion, data, warnings }).
+//   --dry-run prints the intended write and writes nothing.
 //
 import { randomUUID } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
@@ -103,6 +112,7 @@ function allTickets(): Map<string, Ticket> {
     const raw = bytes.toString("utf8");
     if (!bytes.equals(Buffer.from(raw))) throw new TicketError(`${entry.name}: invalid UTF-8`);
     const ticket = parseTicket(raw, file);
+    if (tickets.has(ticket.id)) throw new TicketError(`${entry.name}: duplicate ticket id ${ticket.id}`);
     tickets.set(ticket.id, ticket);
   }
   validateDependencies(tickets);
@@ -266,6 +276,7 @@ function show(id: string): void {
 
 function setStatus(id: string, status: string, note?: string): void {
   if (!isStatus(status)) usage(`status must be one of ${STATUSES.join(", ")}`);
+  if (status === "merged") usage("set cannot move a ticket to merged; use merge");
   const t = getTicket(id);
   const from = t.status;
   const run = readRun(t);
@@ -311,8 +322,9 @@ function add(values: AddValues): void {
   warnAboutTicketPaths([ticket]);
   if (dryRun) return preview("add", { id, file: relative(ROOT, ticket.file) });
   mkdirSync(TICKETS, { recursive: true });
-  publication?.paths.add(relative(ROOT, ticket.file));
-  writeFileSync(ticket.file, ticket.raw, { flag: "wx" });
+  const previous = assertRegularProjection(ticket.file, "ticket");
+  if (previous) fail(`${id} already exists at ${relative(ROOT, ticket.file)}`);
+  atomicProjectionWrite(ticket.file, ticket.raw);
   writeResult(() => console.log(id));
 }
 
@@ -339,6 +351,7 @@ function escalationCheck(branch: string): void {
     throw cancelled;
   }
   output({ branch, base, policyDigest: effective.digest, ...inspection });
+  if (!inspection.ok) process.exitCode = 1;
 }
 
 function humanApprove(id: string, branch: string, reason: string): void {
@@ -411,7 +424,7 @@ function validateSpecDraft(ticket: Ticket, content: string): string {
 
   const criteria = specSection(content, "Acceptance criteria").split("\n").map((line) => line.trim()).filter(Boolean);
   if (criteria.length < 3 || criteria.length > 6 || criteria.some((line, index) =>
-    !new RegExp(`^${index + 1}\\.\\s+.+\\(\\s*check:\\s*[^)]+\\)\\s*$`, "i").test(line))) {
+    !new RegExp(`^${index + 1}\\.\\s+.+\\(\\s*check:\\s*\\S[^)]*\\)\\s*$`, "i").test(line))) {
     usage("spec needs three to six numbered acceptance criteria, each ending with a non-empty (check: ...)");
   }
 
@@ -486,6 +499,7 @@ function acceptSpec(id: string, content: string): void {
   const ticket = getTicket(id);
   if (ticket.status !== "ready") fail(`spec-accept requires ${id} to be ready, found ${ticket.status}`);
   const target = validateSpecDraft(ticket, content);
+  assertRegularProjection(target, "spec projection");
   if (dryRun) return preview("spec-accept", { id, path: relative(ROOT, target), bytes: Buffer.byteLength(content, "utf8") });
   assertActiveWriteOperation();
   const specsDir = join(ROOT, "factory/specs");
@@ -494,8 +508,7 @@ function acceptSpec(id: string, content: string): void {
     throw new FactoryError(`spec directory must be a regular directory: ${specsDir}`, 3);
   }
   if (!specsStat) mkdirSync(specsDir);
-  const targetStat = assertRegularProjection(target, "spec projection");
-  atomicProjectionWrite(target, content, targetStat);
+  atomicProjectionWrite(target, content);
   output({ ticket: id, path: relative(ROOT, target), bytes: Buffer.byteLength(content, "utf8") });
 }
 
@@ -567,6 +580,8 @@ function merge(id: string, branch: string,
   }
   const current = git(["branch", "--show-current"]).out;
   if (current !== config.defaultBranch) fail(`merge must run on ${config.defaultBranch}, not ${current}`);
+  const dirty = dirtyOutsideFactory();
+  if (dirty.length) fail(`main checkout has uncommitted changes: ${dirty.join(", ")}`);
   const fence = { checkout: ROOT, expectedBranch: config.defaultBranch };
   const existing = readActiveOperation(context.commonDir);
   if (existing && (existing.operationId !== token?.["operation-id"] || existing.generation !== Number(token?.generation)
@@ -579,14 +594,20 @@ function merge(id: string, branch: string,
     : withMutationAuthority(() => reserveOperation(context.commonDir, context.sourceRevision, fence));
   operationEnvironment = { FACTORY_OPERATION_ID: operation.operationId };
   const operationToken = () => ({ "operation-id": operation.operationId, generation: String(operation.generation), revision: operation.expectedRevision });
-  const dirty = dirtyOutsideFactory();
-  if (dirty.length) fail(`main checkout has uncommitted changes: ${dirty.join(", ")}`);
+  // Before any commit, an escaping error leaves nothing to recover, so release what this call reserved.
+  const releaseReservation = (): void => {
+    if (existing) return;
+    const reserved = readActiveOperation(context.commonDir)!;
+    withMutationAuthority(() => updateOperation(context.commonDir, reserved.operationId, reserved.generation, reserved.expectedRevision,
+      () => undefined, { ...fence, headRevision: git(["rev-parse", "HEAD"]).out }));
+  };
 
   let attempt: { ok: boolean; out: string };
   try {
     attempt = git(["merge", "--no-ff", "--no-commit", candidate], { allowFail: true });
   } catch (error) {
     withMutationAuthority(() => git(["merge", "--abort"], { allowFail: true }));
+    releaseReservation();
     throw error;
   }
   if (!attempt.ok) {
@@ -603,19 +624,13 @@ function merge(id: string, branch: string,
     return;
   }
 
-  let mergedTicket: Ticket;
   try {
     execSync(config.commands.check, { cwd: ROOT, stdio: "pipe", env: { ...process.env, ...operationEnvironment } });
-    verifyFactoryCheckpoint(context.commonDir, ROOT);
-    const candidateTicket = allTickets().get(id);
-    if (!candidateTicket) throw new TicketError(`merged candidate is missing ticket ${id}`);
-    mergedTicket = candidateTicket;
   } catch (err) {
     withMutationAuthority(() => git(["merge", "--abort"], { allowFail: true }));
     if (isCancellation(err)) throw err;
-    const out = err instanceof TicketError ? err.message
-      : [String((err as { stdout?: Buffer }).stdout ?? ""), String((err as { stderr?: Buffer }).stderr ?? "")]
-        .join("\n").split("\n").slice(-15).join("\n").trim();
+    const out = [String((err as { stdout?: Buffer }).stdout ?? ""), String((err as { stderr?: Buffer }).stderr ?? "")]
+      .join("\n").split("\n").slice(-15).join("\n").trim();
     guardedWrite(() => {
       appendEvent(t, "merge", { result: "checks-failed", branch });
     }, operationToken(), `factory: ${id} failed checks after merge`);
@@ -626,6 +641,18 @@ function merge(id: string, branch: string,
       (active) => existing ? active : undefined, { ...fence, headRevision: git(["rev-parse", "HEAD"]).out }));
     process.exitCode = 4;
     return;
+  }
+
+  let mergedTicket: Ticket;
+  try {
+    verifyFactoryCheckpoint(context.commonDir, ROOT);
+    const candidateTicket = allTickets().get(id);
+    if (!candidateTicket) throw new TicketError(`merged candidate is missing ticket ${id}`);
+    mergedTicket = candidateTicket;
+  } catch (error) {
+    withMutationAuthority(() => git(["merge", "--abort"], { allowFail: true }));
+    releaseReservation();
+    throw error;
   }
 
   withMutationAuthority(() => git(["commit", "--no-verify", "-m", `factory: merge ${id} ${mergedTicket.title}`]));
@@ -648,7 +675,7 @@ function merge(id: string, branch: string,
 
 function gitTicketHistory(id: string, asOfMs: number): { intakeAt: string | null; statusAt: string | null; status: Status | null; started: boolean; outcomeAt: string | null; known: boolean } {
   try {
-    const history = git(["log", "--follow", "--reverse", "--format=%H%x09%aI", "--", `factory/tickets/${id}.md`]).out
+    const history = git(["log", "--follow", "--reverse", "--format=%H%x09%cI", "--", `factory/tickets/${id}.md`]).out
       .split("\n").filter(Boolean).map((line) => {
         const [hash, date] = line.split("\t");
         const time = Date.parse(date ?? "");
@@ -715,13 +742,13 @@ function report(asOfValue?: string): void {
         warn(`${ticket.id}: run history is invalid; event counts may be incomplete`);
       }
     }
-    const run = rowsForOutcomeEvent(ticket.id, asOfMs);
+    const mergedAt = rowsForOutcomeEvent(ticket.id, asOfMs);
     const currentStatus = history.status ?? ticket.status;
     const statusEvent = events.findLast((event) => ["status", "needs-human"].includes(event.stage) && event.to === currentStatus);
     const rejectEvent = currentStatus === "rejected"
       ? events.findLast((event) => ["status", "needs-human"].includes(event.stage) && event.to === "rejected")?.at
       : null;
-    const outcomeAt = currentStatus === "merged" ? run ?? history.outcomeAt
+    const outcomeAt = currentStatus === "merged" ? mergedAt ?? history.outcomeAt
       : currentStatus === "rejected" ? rejectEvent ?? history.outcomeAt : history.outcomeAt;
     rows.push({ id: ticket.id, status: currentStatus, intakeAt: history.intakeAt,
       statusAt: statusEvent?.at ?? history.statusAt,
@@ -885,7 +912,7 @@ function rollbackUnpublishedProjections(paths: Set<string>, revision: string): v
 
 function isCancellation(error: unknown): boolean {
   const child = error as { signal?: string; status?: number } | null;
-  return child?.signal === "SIGINT" || child?.status === 130;
+  return child?.signal === "SIGINT";
 }
 
 // ---------- dispatch ----------
@@ -906,7 +933,7 @@ function dispatch(): void {
   const { values } = parsed;
   const [command, ...rest] = parsed.positionals;
   if (values.help || !command && !parsed.tokens.length) {
-    console.log(`Usage: factory <command> [args] [--root <checkout>] [--policy-digest <digest>] [--json] [--dry-run]\nCommands: ${[...READS, ...WRITES, "pr-sync"].join(", ")}`);
+    console.log(`Usage: factory <command> [args] [--root <checkout>] [--policy-digest <digest>] [--json] [--dry-run]\nCommands: ${[...READS, ...WRITES].join(", ")}`);
     return;
   }
   if (!command || ![...READS, ...WRITES].includes(command)) usage(`unknown command: ${command ?? "(none)"}; use --help`);
@@ -1147,6 +1174,7 @@ function dispatch(): void {
       }
       const existingHistory = values.check ? readHistory(join(ROOT, "factory/history/v1")) : undefined;
       const snapshotActor = existingHistory?.[0]?.actor ?? values.actor;
+      if (!snapshotActor) usage("migrate-ledger needs --actor when no migration history exists");
       const snapshotTime = existingHistory?.[0]?.recordedAt ?? now();
       const frozenRevision = existingHistory?.[0]?.payload.sourceRevision as string | undefined;
       const plan = withDiscrepancyResolutions(planLegacyMigration(ROOT, snapshotActor!, snapshotTime, frozenRevision), resolutions);

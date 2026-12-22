@@ -37,7 +37,7 @@ Then these rules replace the matching steps below:
 - Spend is capped outside the factory by the operator's `claude -p
   --max-budget-usd` wrapper (`data.policy.supervisedCanary.maxBudgetUsd`). If a
   station reports a budget or turn limit stop, `set <id> needs-human "<why>"`.
-- Stop at `approved`: step 6 ends the run and step 7 is replaced as written there.
+- Stop at `approved`: the run ends at the end of step 6, as written there.
 - Run every station in the foreground: never launch a subagent in the background,
   and never end your turn while a station is still running. The session runs as
   `claude -p`, which exits when you end your turn, so a background station's report
@@ -83,7 +83,7 @@ Run `factory preflight --json`. If it fails, print the problems and stop.
 
 ### 2. Pick work
 - With a ticket id, read `factory show <id> --json`; use it only if `data.ticket.status` is `ready`.
-- Otherwise run `factory next <N> --json` and use `data.ready` (N defaults to `maxParallel`).
+- Otherwise run `factory next <N> --json` and use `data.ready` (N defaults to `maxParallel`). In canary mode pass N=1, whatever N was given, so the one-ticket-per-session rule holds.
 - If nothing is ready, print the board and stop.
 
 ### 3. Spec station (parallel)
@@ -123,7 +123,7 @@ Evaluator feedback to fix:
 ```
 
 From each builder's report, record the branch and worktree:
-`factory log <id> build '{"round":<r>,"branch":"<b>","worktree":"<w>"}'`
+`factory log <id> build '{"round":<r>,"branch":"<b>","worktree":"<w>"}'`, where `<w>` is the worktree path relative to the repository root (for example `.claude/worktrees/<name>`), never an absolute host path.
 If a report says check or e2e failed, treat it as an inspection FAIL with the
 report as feedback.
 
@@ -147,28 +147,22 @@ Record: `log <id> approve '{"decision":"MERGE|ESCALATE","reason":"<reason>","mus
 - Otherwise: `set <id> needs-human "<reason>"`; if `mustEscalate` is true and the
   approver said MERGE, use `"escalation-check: <reasons>"`.
 
-### 7. Merge queue (one at a time)
-**Canary mode: do not merge.** If `data.policy.pullRequests` is set (ADR 007),
-print, for each `approved` or escalated ticket, exactly:
-`<id> <status>; human: merge or close the PR that factory pr-sync opens`
-and go to step 8. Do not run `pr-sync` yourself: the operator's wrapper runs it
-after this session, outside the model, because it pushes and merges.
-Otherwise print, for each `approved` ticket, exactly:
+**Canary mode ends here.** Do not run step 7 or step 8. Print, for each
+`approved` or escalated ticket, exactly one of:
+- when `data.policy.pullRequests` is set (ADR 007):
+  `<id> <status>; human: merge or close the PR that factory pr-sync opens`
+- otherwise: `<id> approved; human: factory human-approve <id> <branch> "<reason>" && factory merge <id> <branch>`
+
+Do not run `pr-sync` yourself: the operator's wrapper runs it after this
+session, outside the model, because it pushes and merges. Do not merge. Then stop.
+
+### 7. Merge queue (non-canary only)
+Print, for each `approved` ticket, exactly:
 `<id> approved; human: factory human-approve <id> <branch> "<reason>" && factory merge <id> <branch>`
 and go to step 8. The human accepts every merge. `human-approve` records the
 candidate commit, base and policy digest; `merge` recomputes policy before merging.
 
-Otherwise merge approved tickets one by one, never in parallel:
-`factory merge <id> <branch>`
-- exit 0: merged.
-- exit 3 with `result: "conflict"` (Git merge conflict):
-  if the ticket has builds left, send it back to step 4 with
-  `CONTINUE FROM: <branch>` and the feedback "Merge conflict with the latest
-  main. Merge main, resolve, re-run checks." Otherwise `set <id> needs-human`.
-- exit 4 (checks fail after merging): `set <id> needs-human "checks fail on main after merge"`.
-- Any other nonzero exit: stop. Report the diagnostic; do not turn a policy or identity conflict into builder rework.
-
-### 8. Close out
+### 8. Close out (non-canary only)
 Run `factory commit-ledger "factory: run finished"`, then
 `factory board`. Finish with one line per ticket:
 `<id>  merged | approved, awaiting human merge | needs human: <reason>`.

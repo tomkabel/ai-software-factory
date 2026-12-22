@@ -1,5 +1,7 @@
 # Fresh-context implementation handoff: PLAN.md §3a
 
+**Current status (2026-12-16):** milestone 3a is complete for the planned supervised path, per "Final continuation evidence"; the operating checkout's coordinator is not registered and live run and listener stay disabled. Earlier progress sections are historical.
+
 Continue implementing milestone **3a, “Choose and prove ownership,”** in this repository. Work to completion for 3a, including implementation, disposable-clone proof, bounded validation, and an evidence-based handoff. Do not stop at a plan or code review.
 
 ## Mission
@@ -20,7 +22,7 @@ Implement and prove the smallest reliable single-coordinator ownership boundary 
 1. Establish the exact starting state. Read applicable `AGENTS.md` files, `git status --short`, `git diff --stat`, and both staged and unstaged diffs. Inspect `PLAN.md` §3a, ADR 004, the factory CLI, listener, hooks, skills, state layout, and existing tests. Preserve existing edits and adapt around them.
 2. Use the installed `$tiltrank` skill for genuine implementation decisions that remain open after reading the accepted plan and ADR. Find and read its current instructions before applying it. Rank concrete alternatives against explicit criteria and use its result to choose; retain the ranking and rationale in the implementation evidence. Do not use Tiltrank to reopen ADR 004 or decisions already fixed by §3a. If a choice is prescribed, follow the prescription.
 3. Delegate bounded, non-overlapping work to Codex subagents using:
-   `"$HOME/Documents/claude-delegate/bin/codex-delegate" -m gpt-6.1-terra -e xhigh`
+   `codex-delegate -m <model> -e xhigh` (the operator's local delegation wrapper; pick the model there)
    Give each subagent a concrete deliverable, its file ownership or read-only scope, the repository path, and the instruction to preserve all existing work. Useful parallel scopes include code-path inventory and mutation-entry-point audit, adversarial proof/test design, and an independent review of the proposed fencing/locking design. Do not let subagents concurrently edit overlapping files or run unbounded batch jobs. Review every delegated result; the coordinator owns integration and final correctness.
 4. Implement 3a only. Route every state mutation—including CLI commands, listeners, hooks, and skills that request changes—through the coordinator, or fail closed with the coordinator location. Route live reads to the registered coordinator and report the source revision; label offline snapshots explicitly.
 5. Registration must identify the canonical checkout and repository beneath the resolved absolute Git common directory, outside tracked paths. On every mutation, validate it against Git’s worktree list, branch, and common directory. Missing, moved, or conflicting registration must fail closed until explicit idle re-registration. Do not auto-elect a replacement. Scope is one local Git repository on one host; independent clones remain read-only until explicit reconciled handover.
@@ -96,7 +98,7 @@ This checkpoint records partial implementation only. Milestone 3a is **not compl
 
 Historical snapshot; the current continuation below supersedes its authority-provider status and signed-receipt requirement.
 
-Implementation continued in disposable clone `/tmp/factory-3a-proof`, based on `f244a88`, with `node_modules` linked read-only to the operating checkout for validation. Focused results below are not qualification of 3a.
+Implementation continued in a disposable clone, based on `f244a88`, with `node_modules` linked read-only to the operating checkout for validation. Focused results below are not qualification of 3a.
 
 ### Changes completed
 
@@ -126,7 +128,7 @@ Tiltrank was read but not invoked: ADR 004 prescribes one local coordinator and 
 
 Historical snapshot; the provider-integration and signed-receipt claims in this checkpoint are superseded by the current continuation below.
 
-Implementation and validation ran only in `/tmp/factory-3a-continuation.5iKGSm`, cloned from the operating checkout with its tracked working diff applied. The operating checkout's coordinator was not registered or activated. This checkpoint improves local fencing and closes direct-write skill paths; it does **not** qualify or complete milestone 3a.
+Implementation and validation ran only in a disposable clone, cloned from the operating checkout with its tracked working diff applied. The operating checkout's coordinator was not registered or activated. This checkpoint improves local fencing and closes direct-write skill paths; it does **not** qualify or complete milestone 3a.
 
 ### Changes completed in the disposable clone
 
@@ -157,7 +159,7 @@ The next executable unit is to finish the host-local authority-provider integrat
 
 ## Current continuation checkpoint — 2026-12-16
 
-The acceptance source is `/home/tomkabel/Documents/ai-software-factory/PLAN.md` §3a. It requires an explicit, committed, one-use two-party handover record; it explicitly requires no signature. The earlier signed-checkpoint-receipt statement above is superseded. Real Claude Code station supervision belongs to 5a/5c; use scripted children for 3a proofs and keep run and listener disabled.
+The acceptance source is `PLAN.md` §3a. It requires an explicit, committed, one-use two-party handover record; it explicitly requires no signature. The earlier signed-checkpoint-receipt statement above is superseded. Real Claude Code station supervision belongs to 5a/5c; use scripted children for 3a proofs and keep run and listener disabled.
 
 ### Current source state
 
@@ -193,7 +195,7 @@ The acceptance source remains `PLAN.md` §3a. It calls for an explicit two-party
 
 | Requirement | Reproducible evidence | Result |
 |---|---|---|
-| Pre-fix negative controls | `batch-slice -- node --no-warnings=ExperimentalWarning test/factory/3a-negative-controls.ts /tmp/factory-3a-negative-baseline/plugin/plugins/factory/bin/factory` | On baseline `f244a88`, transient reservations recover immediately; empty writer lock and stale recovery lock wedge; independent clones have separate state paths, both self-register and both reserve. |
+| Pre-fix negative controls | `batch-slice -- node --no-warnings=ExperimentalWarning test/factory/3a-negative-controls.ts <baseline-checkout>/plugins/factory/bin/factory` | On baseline `f244a88`, transient reservations recover immediately; empty writer lock and stale recovery lock wedge; independent clones have separate state paths, both self-register and both reserve. |
 | Shared checkout and linked worker ownership | `test/factory/coordinator.test.ts` racing two CLI reservations; `test/factory/ownership-proof.test.ts` racing coordinator and linked worktree | Exactly one reservation succeeds; worker writes are rejected; both read the same operation ID and source revision. |
 | Independent clone reads and self-election | `test/factory/ownership-proof.test.ts` independent clone and host-local provider cases | Unregistered reads are snapshots; same-origin reads route to the designated revision despite different environment overrides; another clone cannot self-register or reserve. |
 | Active gate, stale result and recovery | `test/factory/ownership-proof.test.ts` suspended supervisor case; `test/factory/coordinator.test.ts` operation fence case | Busy persists after elapsed time; live suspended owner blocks recovery; a dead parent with a live tagged child blocks recovery; competing recovery yields one success; resumed generation rejects stale completion. |

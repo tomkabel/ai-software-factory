@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { authorityProviderPaths } from "../../plugins/factory/scripts/authority-provider.ts";
 import { FactoryRepo, plugin } from "./harness.ts";
 
 const fakeGh = resolve(fileURLToPath(import.meta.url), "../../fixtures/fake-gh/gh.mjs");
@@ -24,12 +25,13 @@ class PrWorld {
 
   constructor(t: TestContext) {
     let remote = "";
+    let origin = "";
     this.repo = new FactoryRepo("true", undefined, (repo) => {
       remote = join(repo.root, "home/remote.git");
       repo.git("init", "-q", "--bare", "-b", "main", remote);
       // The coordinator requires an HTTPS/SSH origin and keys host-wide authority state by it,
       // so each run gets its own origin; insteadOf routes it to the local bare repo.
-      const origin = `https://example.invalid/acme/factory-pr-${randomUUID()}.git`;
+      origin = `https://example.invalid/acme/factory-pr-${randomUUID()}.git`;
       repo.git("remote", "add", "origin", origin);
       repo.git("config", `url.${remote}.insteadOf`, origin);
       const config = JSON.parse(readFileSync(join(repo.root, "factory/config.json"), "utf8"));
@@ -38,6 +40,8 @@ class PrWorld {
       repo.write("factory/kaizen.md", readFileSync(join(plugin, "templates/kaizen.md"), "utf8"));
     });
     t.after(() => this.repo.dispose());
+    // coordinator-register writes the authority record under the host state root, outside the temp repo.
+    t.after(() => rmSync(authorityProviderPaths(origin).record, { force: true }));
     this.remote = remote;
     this.repo.git("push", "-q", "origin", "main");
     this.reviewer = join(this.repo.root, "home/reviewer");
@@ -164,18 +168,24 @@ test("pr-sync: approved work becomes a PR, the GitHub merge is integrated throug
 
 test("pr-sync: an escalation becomes a PR; closing it rejects the ticket and files the kaizen item", (t) => {
   const world = new PrWorld(t);
-  world.factory("set", "T-002", "merged");
+  // T-002 is a finished prerequisite: it reaches merged through its own PR and the GitHub merge.
+  world.build("T-002", "work.txt", "changed by T-002\n", "MERGE");
+  assert.equal(world.sync().status, 0);
+  world.mergeOnGitHub(1, "reviewer");
+  assert.equal(world.sync().status, 0);
+  assert.equal(world.status("T-002"), "merged");
+
   const candidate = world.build("T-003", "other.txt", "risky\n", "ESCALATE");
   const opened = world.sync();
   assert.equal(opened.status, 0, opened.stderr + opened.stdout);
-  assert.match(world.state().prs[0]!.body, /Escalated to a person/);
+  assert.match(world.state().prs[1]!.body, /Escalated to a person/);
 
-  world.update(1, { state: "CLOSED", closedAt: "2020-01-01T02:00:00Z", closedBy: "closer", comments: [
+  world.update(2, { state: "CLOSED", closedAt: "2020-01-01T02:00:00Z", closedBy: "closer", comments: [
     { body: "Wrong approach, the file belongs elsewhere.\nkaizen: spec writer names the target file\nreview: 1h", createdAt: "2020-01-01T01:59:00Z",
       author: { login: "closer" } }] });
   const closed = world.sync();
   assert.equal(closed.status, 0, closed.stderr + closed.stdout);
-  assert.match(closed.stdout, /T-003 {2}rejected: PR #1 closed by closer: Wrong approach, the file belongs elsewhere\./);
+  assert.match(closed.stdout, /T-003 {2}rejected: PR #2 closed by closer: Wrong approach, the file belongs elsewhere\./);
   assert.equal(world.status("T-003"), "rejected");
   const decision = world.events("T-003").find((event) => event.stage === "pr-decision")!;
   assert.deepEqual([decision.decision, decision.by, decision.latencyMinutes, decision.reviewMinutes, decision.head],

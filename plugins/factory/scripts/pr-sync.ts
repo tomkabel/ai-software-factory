@@ -33,7 +33,7 @@ let ROOT = resolve(values.root ?? process.cwd());
 
 function factory(args: string[], options: { allowFail?: boolean } = {}): { status: number; stdout: string; stderr: string } {
   const result = spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", CLI, ...args], {
-    cwd: ROOT, encoding: "utf8", env: process.env,
+    cwd: ROOT, encoding: "utf8", env: process.env, timeout: 600_000,
   });
   if (result.error) throw result.error;
   const outcome = { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
@@ -51,8 +51,8 @@ function factoryJson<T>(args: string[]): T {
 
 function run(command: string, args: string[], input?: string): string {
   try {
-    return execFileSync(command, args, { cwd: ROOT, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } }).trimEnd();
+    return execFileSync(command, args, { cwd: ROOT, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], timeout: 120_000,
+      env:{ ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } }).trimEnd();
   } catch (error) {
     const err = error as { stderr?: string; stdout?: string; message: string };
     throw new StepError(`${command} ${args.slice(0, 2).join(" ")} failed: ${(err.stderr || err.stdout || err.message).trim()}`);
@@ -63,7 +63,10 @@ const git = (...args: string[]) => run("git", ["-c", "core.fsmonitor=false", ...
 const gh = (...args: string[]) => run("gh", args);
 
 function succeeds(command: string, args: string[]): boolean {
-  return spawnSync(command, args, { cwd: ROOT, stdio: "ignore" }).status === 0;
+  const result = spawnSync(command, args, { cwd: ROOT, stdio: "ignore", timeout: 120_000 });
+  // A hung probe is an operational failure, not a negative answer.
+  if (result.error && (result.error as NodeJS.ErrnoException).code === "ETIMEDOUT") throw result.error;
+  return result.status === 0;
 }
 
 interface Policy { defaultBranch: string; pullRequests?: { remote: string; branchPrefix: string } }
@@ -204,19 +207,25 @@ function addKaizen(id: string, item: string): void {
   const begun = JSON.parse(factory(["operation-begin", "--supervisor-pid", String(process.pid), "--json"]).stdout) as
     Envelope<{ operation: { operationId: string; generation: number; expectedRevision: string } }>;
   const { operationId, generation } = begun.data.operation;
-  let revision = begun.data.operation.expectedRevision;
-  try {
-    factory(["kaizen-add", id, "--item", item, "--operation-id", operationId, "--generation", String(generation),
-      "--revision", revision, "--json"]);
-  } finally {
+  const revision = begun.data.operation.expectedRevision;
+  const finish = () => {
     const current = factoryJson<{ activeOperation: { operationId: string; generation: number; expectedRevision: string } | null }>(
       ["coordinator-status"]).activeOperation;
     if (current?.operationId === operationId) {
-      revision = current.expectedRevision;
       factory(["operation-finish", "--operation-id", operationId, "--generation", String(current.generation),
-        "--revision", revision, "--json"]);
+        "--revision", current.expectedRevision, "--json"]);
     }
+  };
+  try {
+    factory(["kaizen-add", id, "--item", item, "--operation-id", operationId, "--generation", String(generation),
+      "--revision", revision, "--json"]);
+  } catch (error) {
+    // The kaizen-add failure is the one to report; a failed finish is attached to it.
+    try { finish(); }
+    catch (finishError) { if (error instanceof Error) error.cause ??= finishError; }
+    throw error;
   }
+  finish();
 }
 
 // ---------- opening ----------
@@ -399,9 +408,14 @@ function statusOf(id: string): string {
 
 const WATCHED = new Set(["approved", "needs-human", "specced", "building", "reviewing"]);
 const board = factoryJson<Array<{ status: string; tickets: Array<{ id: string }> }>>(["board"]);
-const watched = board.filter(({ status }) => WATCHED.has(status)).flatMap(({ tickets }) => tickets).map(({ id }) => {
-  const data = show(id);
-  return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
+const watched = board.filter(({ status }) => WATCHED.has(status)).flatMap(({ tickets }) => tickets).flatMap(({ id }) => {
+  try {
+    const data = show(id);
+    return [{ id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) }];
+  } catch (error) {
+    outcomes.push({ id, result: "error", detail: (error as Error).message, error: true });
+    return [];
+  }
 });
 const plans = watched.filter(({ data }) => data.ticket.status === "approved" || data.ticket.status === "needs-human");
 

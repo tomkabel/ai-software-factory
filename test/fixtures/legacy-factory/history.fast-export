@@ -1,0 +1,2037 @@
+blob
+mark :1
+data 473
+# Kaizen backlog
+
+Improvements to the factory itself, separate from the product backlog in
+`factory/tickets/`. Every rejected ticket, repeated evaluator failure, or
+escalation that should not have happened is a reason to add a line here.
+Fix these by editing the agents, skills, hooks or config, then commit the
+change like any other code.
+
+## Open
+
+- (example) Builders keep adding inline styles. Add a rule to `builder.md` that styles go in `public/styles.css`.
+
+## Done
+
+blob
+mark :2
+data 0
+
+blob
+mark :3
+data 556
+---
+id: T-001
+title: Show tags as colored chips with a tag filter bar
+status: ready
+type: feature
+priority: 1
+depends_on: []
+source: seed
+---
+
+## Request
+
+Tags are shown as a plain comma-separated line under each paper, which makes them hard to scan.
+
+Show each tag as a small colored chip, with the same tag always getting the same color. Add a filter bar above the list with one chip per tag in the library. Clicking a chip shows only papers with that tag; clicking it again clears the filter. The counter in the header should reflect the filtered list.
+
+blob
+mark :4
+data 257
+---
+id: T-002
+title: Search papers by title or author
+status: ready
+type: feature
+priority: 2
+depends_on: []
+source: seed
+---
+
+## Request
+
+Add a search box above the list that filters papers as you type, matching the title or the authors, case-insensitive.
+
+blob
+mark :5
+data 233
+---
+id: T-003
+title: Sort the list by year or by title
+status: ready
+type: feature
+priority: 3
+depends_on: []
+source: seed
+---
+
+## Request
+
+Add a small sort control with two options, newest first (current behavior) and title A to Z.
+
+blob
+mark :6
+data 278
+---
+id: T-004
+title: Reading progress bar in the header
+status: ready
+type: feature
+priority: 2
+depends_on: []
+source: seed
+---
+
+## Request
+
+Replace the plain counter text with a progress bar that shows the share of papers marked read, with the counts still visible next to it.
+
+blob
+mark :7
+data 339
+---
+id: T-005
+title: Paper detail panel with an arXiv link
+status: ready
+type: feature
+priority: 3
+depends_on: []
+source: seed
+---
+
+## Request
+
+Clicking a paper title opens a side panel with the full title, authors, year, summary, tags, and a link to the paper on arXiv (https://arxiv.org/abs/<id>). Escape or a close button dismisses it.
+
+blob
+mark :8
+data 304
+---
+id: T-006
+title: Add a paper from a form
+status: ready
+type: feature
+priority: 4
+depends_on: []
+source: seed
+---
+
+## Request
+
+Add a small form to add a paper by arXiv id, title, authors, year, summary and tags. It needs a new POST /api/papers endpoint that validates input and rejects duplicate ids.
+
+blob
+mark :9
+data 273
+---
+id: T-007
+title: Dark mode toggle
+status: ready
+type: feature
+priority: 4
+depends_on: []
+source: seed
+---
+
+## Request
+
+Add a toggle in the header that switches to a dark color scheme. Remember the choice in localStorage and respect prefers-color-scheme on first visit.
+
+blob
+mark :10
+data 253
+---
+id: T-008
+title: Export the reading list as Markdown
+status: ready
+type: feature
+priority: 5
+depends_on: []
+source: seed
+---
+
+## Request
+
+Add an Export button that downloads a Markdown file listing papers grouped by status, each as a link to arXiv.
+
+blob
+mark :11
+data 260
+---
+id: T-009
+title: Empty state when nothing matches
+status: ready
+type: feature
+priority: 5
+depends_on: [T-001, T-002]
+source: seed
+---
+
+## Request
+
+When the tag filter and search together match no papers, show a short message and a button that clears both.
+
+blob
+mark :12
+data 244
+---
+id: T-010
+title: Press / to focus the search box
+status: ready
+type: feature
+priority: 5
+depends_on: [T-002]
+source: seed
+---
+
+## Request
+
+Pressing / anywhere outside an input focuses the search box. Escape inside the search box clears it.
+
+blob
+mark :13
+data 335
+---
+id: T-011
+title: Backfill API tests for status updates
+status: ready
+type: chore
+priority: 3
+depends_on: []
+source: seed
+---
+
+## Request
+
+Add tests for PATCH /api/papers/:id covering an unknown paper id (404), a body that is not JSON (400), a missing status field (400), and that a successful update is visible in a following GET.
+
+blob
+mark :14
+data 373
+---
+id: T-012
+title: Read status labels from one shared module
+status: ready
+type: refactor
+priority: 4
+depends_on: []
+source: seed
+---
+
+## Request
+
+The list of statuses and their labels is defined separately in the server code and in public/app.js. Expose the statuses from GET /api/statuses and have the client read them from there, so there is a single source of truth.
+
+reset refs/heads/main
+commit refs/heads/main
+mark :15
+author patchy631 <arsingh1131@gmail.com> 1795775830 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795775830 +0400
+data 89
+Initial import of paper tracker
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+M 100644 :1 factory/kaizen.md
+M 100644 :2 factory/runs/.gitkeep
+M 100644 :2 factory/specs/.gitkeep
+M 100644 :3 factory/tickets/T-001.md
+M 100644 :4 factory/tickets/T-002.md
+M 100644 :5 factory/tickets/T-003.md
+M 100644 :6 factory/tickets/T-004.md
+M 100644 :7 factory/tickets/T-005.md
+M 100644 :8 factory/tickets/T-006.md
+M 100644 :9 factory/tickets/T-007.md
+M 100644 :10 factory/tickets/T-008.md
+M 100644 :11 factory/tickets/T-009.md
+M 100644 :12 factory/tickets/T-010.md
+M 100644 :13 factory/tickets/T-011.md
+M 100644 :14 factory/tickets/T-012.md
+
+commit refs/heads/main
+mark :16
+author patchy631 <arsingh1131@gmail.com> 1795775883 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795775883 +0400
+data 231
+Apply schema from numbered SQL migrations
+
+Move the papers table into migrations/001-init.sql and apply pending
+migrations in order on startup, tracked in schema_migrations.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :15
+
+commit refs/heads/main
+mark :17
+author patchy631 <arsingh1131@gmail.com> 1795775936 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795775936 +0400
+data 238
+Add category, added_at and read_at to papers
+
+Additive migration 002. read_at is set when a paper becomes read, kept
+when it is marked read again, and cleared for any other status.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :16
+
+commit refs/heads/main
+mark :18
+author patchy631 <arsingh1131@gmail.com> 1795776025 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795776025 +0400
+data 423
+Grow the seed library to 40 papers
+
+Add 22 well-known papers across LLMs, inference, agents, retrieval,
+fine-tuning, alignment and vision, with a primary arXiv category for
+each. Seed dates are stored as days ago and resolved at seed time, so
+'Recently added' and 'read this week' stay meaningful on a fresh DB.
+About a third of the papers start as reading or read.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :17
+
+commit refs/heads/main
+mark :19
+author patchy631 <arsingh1131@gmail.com> 1795776050 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795776050 +0400
+data 302
+Escalate only destructive or edited migrations
+
+src/db.ts no longer always escalates. escalation-check now escalates a
+new migration only when its SQL contains DROP, RENAME or DELETE, and
+escalates any change to a migration that already exists.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :18
+
+commit refs/heads/main
+mark :20
+author patchy631 <arsingh1131@gmail.com> 1795776175 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795776175 +0400
+data 425
+Add OpenRouter client with offline fixtures
+
+src/llm.ts calls OpenRouter chat completions with OPENROUTER_API_KEY and
+OPENROUTER_MODEL. With LLM_FIXTURES=1 or no key it answers from
+test/fixtures/llm/<hash>.json and fails with the file to create when a
+fixture is missing. Tests, e2e and screenshots force fixture mode, and
+npm start loads a local .env if one exists.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :19
+
+commit refs/heads/main
+mark :21
+author patchy631 <arsingh1131@gmail.com> 1795776518 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795776518 +0400
+data 457
+Split client into modules with design tokens and an app shell
+
+Replace app.js and styles.css with ES modules under public/js/ (state,
+api, router, views) and styles under public/css/ built on one tokens
+file, with light and dark themes from the system setting. Adds the
+sidebar with library views and tag counts, a sort menu, hash routes for
+views, and dense paper rows. screenshot.ts gains --theme.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :20
+
+commit refs/heads/main
+mark :22
+author patchy631 <arsingh1131@gmail.com> 1795790657 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795790657 +0400
+data 394
+Status menu, tag filters and reading progress
+
+The status pill is now a menu button with an optimistic update, a toast,
+and a rollback if saving fails. Tag chips and sidebar tags filter the
+list (combined with the current view), shown as a removable chip in the
+header. The sidebar footer shows papers read and reads in the last 7
+days.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :21
+
+commit refs/heads/main
+mark :23
+author patchy631 <arsingh1131@gmail.com> 1795790792 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795790792 +0400
+data 363
+Hash-routed paper detail view
+
+#/paper/<arxiv-id> shows the full paper: title, authors, category,
+year, tags, summary, a status control and an arXiv link. It survives a
+reload, the back button works, and Escape returns to the list it came
+from with focus on that paper. Unknown ids show a not-found state.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :22
+
+commit refs/heads/main
+mark :24
+author patchy631 <arsingh1131@gmail.com> 1795790917 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795790917 +0400
+data 398
+Loading, empty and error states; collapsible sidebar
+
+Skeleton rows while papers load (static under reduced motion), an empty
+state per view and tag, and an error state with Try again. Below 900px
+the sidebar becomes a modal drawer behind a menu button that closes on
+Escape, on the scrim, or on navigation, and returns focus to the button.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :23
+
+commit refs/heads/main
+mark :25
+author patchy631 <arsingh1131@gmail.com> 1795790938 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795790938 +0400
+data 218
+Update CLAUDE.md for the new app
+
+Describe the module layout, routes, migrations rule, LLM fixtures,
+design tokens and e2e conventions that factory agents need.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :24
+
+commit refs/heads/main
+mark :26
+author patchy631 <arsingh1131@gmail.com> 1795794182 +0400
+committer patchy631 <arsingh1131@gmail.com> 1795794182 +0400
+data 449
+Read papers in the app
+
+The paper detail view gains a 'Read it here' button that opens
+#/paper/<id>/read, which embeds the arXiv PDF in the main pane. arXiv
+allows its PDFs to be framed, so no server proxy is needed. The reader
+header keeps the status control and the Open on arXiv link; Escape, the
+back button and the back link return to the paper. e2e tests answer
+arXiv requests locally.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :25
+
+commit refs/heads/main
+mark :27
+author patchy631 <arsingh1131@gmail.com> 1796066799 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796066799 +0400
+data 246
+Rewrite README as a guide to the factory
+
+Explain the line, its stations and quality layers, how to run it, and how
+to adapt it to another codebase. Add app screenshots for light and dark.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :26
+
+commit refs/heads/main
+mark :28
+author patchy631 <arsingh1131@gmail.com> 1796240535 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796240535 +0400
+data 188
+Give each worktree its own e2e port
+
+Parallel builders run Playwright at the same time, and a fixed port made
+the second run fail.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :27
+
+blob
+mark :29
+data 558
+---
+id: T-001
+title: Show tags as colored chips with a tag filter bar
+status: rejected
+type: feature
+priority: 1
+depends_on: []
+source: seed
+---
+## Request
+
+Tags are shown as a plain comma-separated line under each paper, which makes them hard to scan.
+
+Show each tag as a small colored chip, with the same tag always getting the same color. Add a filter bar above the list with one chip per tag in the library. Clicking a chip shows only papers with that tag; clicking it again clears the filter. The counter in the header should reflect the filtered list.
+
+blob
+mark :30
+data 235
+---
+id: T-003
+title: Sort the list by year or by title
+status: rejected
+type: feature
+priority: 3
+depends_on: []
+source: seed
+---
+## Request
+
+Add a small sort control with two options, newest first (current behavior) and title A to Z.
+
+blob
+mark :31
+data 280
+---
+id: T-004
+title: Reading progress bar in the header
+status: rejected
+type: feature
+priority: 2
+depends_on: []
+source: seed
+---
+## Request
+
+Replace the plain counter text with a progress bar that shows the share of papers marked read, with the counts still visible next to it.
+
+blob
+mark :32
+data 341
+---
+id: T-005
+title: Paper detail panel with an arXiv link
+status: rejected
+type: feature
+priority: 3
+depends_on: []
+source: seed
+---
+## Request
+
+Clicking a paper title opens a side panel with the full title, authors, year, summary, tags, and a link to the paper on arXiv (https://arxiv.org/abs/<id>). Escape or a close button dismisses it.
+
+commit refs/heads/main
+mark :33
+author patchy631 <arsingh1131@gmail.com> 1796240536 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796240548 +0400
+data 51
+factory: retire tickets the redesign already built
+from :28
+M 100644 :29 factory/tickets/T-001.md
+M 100644 :30 factory/tickets/T-003.md
+M 100644 :31 factory/tickets/T-004.md
+M 100644 :32 factory/tickets/T-005.md
+
+blob
+mark :34
+data 255
+{
+  "ticket": "T-002",
+  "title": "Search papers by title or author",
+  "startedAt": "2026-12-02T20:49:28.782Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:28.782Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    }
+  ]
+}
+
+blob
+mark :35
+data 246
+{
+  "ticket": "T-006",
+  "title": "Add a paper from a form",
+  "startedAt": "2026-12-02T20:49:43.072Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:43.073Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    }
+  ]
+}
+
+blob
+mark :36
+data 260
+{
+  "ticket": "T-011",
+  "title": "Backfill API tests for status updates",
+  "startedAt": "2026-12-02T20:48:54.222Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:48:54.223Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    }
+  ]
+}
+
+blob
+mark :37
+data 4001
+# T-002: Search papers by title or author
+
+## Goal
+Add a search box above the paper list. As you type, the list narrows to papers whose title or authors contain the text, ignoring case. The search applies on top of the current view and tag filter.
+
+## Acceptance criteria
+1. On every list route (`#/`, `#/to-read`, `#/reading`, `#/read`, with or without `?tag=`), a text input with `data-testid="search"` and an accessible name containing "Search" appears above the first paper row. It does not appear on `#/paper/<id>` or `#/paper/<id>/read`. Typing in it, one key at a time (Playwright `pressSequentially`), keeps focus in the box after every keystroke and leaves the full typed text in it. The list updates with each keystroke, with no submit button or Enter needed. (check: e2e test)
+2. The match is a case-insensitive substring match against the title or the authors. Expected results with the seed data on `#/`:
+   - typing `FLASHATTENTION` shows exactly 2 rows, `2205.14135` and `2307.08691`, and `paper-count` reads "2 papers"
+   - typing `dao` shows exactly 3 rows, `2205.14135`, `2312.00752` and `2307.08691`. Mamba (`2312.00752`) matches only through its authors, "Gu and Dao".
+   - clearing the box shows all 40 papers again, and so does a query of only spaces.
+   (check: e2e test)
+3. The search combines with the current view and tag. With `dao` in the box, `#/read` shows 2 papers (both FlashAttention papers), `#/reading` shows 1 (Mamba), and `#/?tag=systems` shows 2 (both FlashAttention papers). The sidebar's per-view counts (`view-count`) stay at "40", "26", "4", "10" while a search is active. (check: e2e test)
+4. The query is kept in memory for the session and is not written to the URL. It stays in the box, and keeps filtering, when you switch views or tags in the sidebar, and when you open a paper and go back to the list with Escape or the browser back button. A page reload clears it. (check: e2e test)
+5. When the query matches nothing (for example `zzzz` on `#/`), `paper-count` reads "0 papers" and the `empty-state` element shows a title that contains the query text. It must not show the library-empty copy ("No papers yet" / "Your library is empty."). (check: e2e test)
+6. In screenshots of `#/` at the default width and at `--width 390`, each in both the light and the dark theme, the search box is visible above the list. It has a visible border or background, readable placeholder or label text, and does not overlap or push off-screen the view title, the paper count or the sort menu. When focused from the keyboard (Tab), it shows a visible focus ring. (check: screenshot)
+
+## Out of scope
+- Pressing `/` to focus the box, or Escape to clear it (T-010).
+- A "clear filters" button in the empty state, or any other change to the tag-filter empty state (T-009).
+- Searching any field other than title and authors (summary, tags, arXiv id, category).
+- Putting the query in the URL or keeping it across reloads (localStorage or anything else).
+- Server-side search, or any change to `src/`, the API, or `migrations/`.
+- Fuzzy matching, highlighting matches, debouncing, or result ranking. The current sort order still applies.
+- New dependencies, or edits to `package.json` or `factory/`.
+
+## Files likely to change
+- `public/js/state.js`: hold the query in `state` and apply it in `visiblePapers` so the list and `paper-count` both use it.
+- `public/js/views/list.js`: render the search input above the list, with an accessible name, `data-testid="search"` and a focus key.
+- `public/js/main.js`: only if needed so the full re-render on each keystroke keeps focus and caret position in the input.
+- `public/js/views/states.js`: empty-state copy for a search with no matches.
+- `public/js/icons.js`: a search icon, if one is used.
+- `public/css/components.css` / `public/css/layout.css`: search box styles, using tokens from `tokens.css` (add tokens rather than raw values).
+- `e2e/search.spec.ts`: new Playwright spec covering criteria 1 to 5.
+
+## Needs human
+no
+
+blob
+mark :38
+data 4688
+# T-006: Add a paper from a form
+
+## Goal
+Users can add a paper to their library from a form in the app (arXiv id, title, authors, year, summary, tags), backed by a new `POST /api/papers` endpoint that validates input and refuses an id that is already in the library.
+
+## Acceptance criteria
+1. `POST /api/papers` with a valid JSON body `{ id, title, authors, year, summary, tags }` answers 201 with the created paper in the same shape `GET /api/papers` returns: `status` is `"to-read"`, `added_at` is an ISO timestamp, `read_at` is `null`, `category` is `""`, text fields are trimmed, and `tags` is an array with blank entries dropped and duplicates removed. A following `GET /api/papers` includes the paper. `summary` and `tags` may be omitted (they default to `""` and `[]`). (check: unit test in `test/api.test.ts`)
+2. `POST /api/papers` answers 400 with a JSON body `{ "error": "<message naming the bad field>" }` and inserts nothing when: the body is not JSON; `id` is missing or does not match the new-style arXiv form `^\d{4}\.\d{4,5}$` (so `1706.03762v5` and `hep-th/9901001` are rejected); `title` or `authors` is missing or blank after trimming; `year` is not an integer from 1991 to the current calendar year; `summary` is present but not a string; or `tags` is present but not an array of strings. (check: unit test in `test/api.test.ts`)
+3. `POST /api/papers` with an `id` that already exists (for example `1706.03762`) answers 409 with `{ "error": "..." }`, and the existing paper is unchanged in a following `GET /api/papers`. (check: unit test in `test/api.test.ts`)
+4. The sidebar has an "Add paper" link (accessible name "Add paper", `data-testid="add-paper"`) that opens the route `#/add`, which shows a form with a heading "Add paper", labeled fields for arXiv id, title, authors, year, summary and tags (`data-testid` `add-id`, `add-title`, `add-authors`, `add-year`, `add-summary`, `add-tags`; tags typed as one comma-separated line), and a submit button (`data-testid="add-submit"`). Submitting a valid form sends the POST, then shows the new paper's detail page (`#/paper/<id>`), shows a toast containing "Added", and the sidebar "All papers" count goes up by one. (check: e2e test in `e2e/add.spec.ts`; the test answers `POST /api/papers` with `page.route` so the shared database is not changed, and lets every other request through)
+5. When the server rejects the form (the e2e test answers the POST with 409 `{ "error": "A paper with that id already exists" }`), the form stays on `#/add` with every typed value intact and shows that error text in an element with `role="alert"` and `data-testid="add-error"`; the paper count does not change. The whole form works from the keyboard: Tab reaches every field and the submit button with a visible focus ring, Enter in a single-line field submits, and Escape (or a "Cancel" control, `data-testid="add-cancel"`) returns to the last list view. (check: e2e test in `e2e/add.spec.ts`)
+6. At `/#/add`, screenshots at default width and at `--width 390`, each in light and dark theme, show the form with a visible text label above or beside every field, the submit and cancel buttons visible, and no text or field overflowing the main pane horizontally. (check: screenshot)
+
+## Out of scope
+- Editing or deleting papers, and any `DELETE` or `PUT` endpoint.
+- Fetching metadata from arXiv or an LLM to auto-fill the form.
+- A `category` field in the form or the API (new papers store `""`).
+- Old-style arXiv ids (`hep-th/9901001`) and version suffixes (`v2`).
+- New migrations or schema changes; the existing `papers` table already has every column needed.
+- Changing the existing `GET` and `PATCH` endpoints or the response shape of a paper.
+- New dependencies.
+
+## Files likely to change
+- `src/db.ts`: an `addPaper` query (and input validation if kept beside the data layer).
+- `src/server.ts`: the `POST /api/papers` route with 201, 400 and 409 responses.
+- `test/api.test.ts`: tests for criteria 1 to 3.
+- `test/db.test.ts`: test for `addPaper` if the validation or insert lives in `db.ts`.
+- `public/js/api.js`: an `addPaper` client call that surfaces the server's `error` message.
+- `public/js/router.js`: parse `#/add` and export an href helper for it.
+- `public/js/main.js`: wire the add route into header, body, page title, focus and Escape handling.
+- `public/js/views/add.js`: new view module for the form.
+- `public/js/views/sidebar.js`: the "Add paper" link.
+- `public/js/state.js`: a helper to add the created paper to `state.papers`.
+- `public/css/components.css`, `public/css/tokens.css`: form styles, using tokens for every value.
+- `e2e/add.spec.ts`: e2e tests for criteria 4 and 5.
+
+## Needs human
+no
+
+blob
+mark :39
+data 2262
+# T-011: Backfill API tests for status updates
+
+## Goal
+No user-visible change. `PATCH /api/papers/:id` gets unit tests for its error paths (unknown id, body that is not JSON, missing status) and for a successful update showing up in a later `GET /api/papers`, so later changes cannot quietly break them.
+
+## Acceptance criteria
+1. A test sends `PATCH /api/papers/<id>` for an id that is not in the seed data (for example `0000.00000`) with a valid JSON body `{"status":"reading"}`. It asserts a 404 response whose JSON body has a string `error` field. The body must be valid so that the 404 is not hidden by the 400 check that runs first. (check: unit test)
+2. A test sends `PATCH /api/papers/<seeded id>` with a body that is not JSON (for example the raw text `not json`). It asserts a 400 response whose JSON body has a string `error` field. (check: unit test)
+3. A test sends `PATCH /api/papers/<seeded id>` with a JSON object that has no `status` key (for example `{}` or `{"state":"read"}`). It asserts a 400 response whose JSON body has a string `error` field. (check: unit test)
+4. A test PATCHes a seeded paper to a status that differs from its current one, then calls `GET /api/papers` and asserts that the paper's entry in the list has the new status. Use a paper no other test in `test/api.test.ts` touches (for example `2203.15556`, seeded as `to-read`, changed to `reading`), and set its original status back at the end of the test. (check: unit test)
+5. All new tests go in `test/api.test.ts`, use the existing `before`/`after` server setup and the `fetch` style already in that file, and every test that was already there stays unchanged. `npm run check` passes with no network access. (check: unit test)
+
+## Out of scope
+- Changing `src/server.ts`, `src/db.ts`, or any API behavior, status code, or error message. The current code already meets criteria 1 to 4. If a new test fails, report it and do not change the server to make it pass.
+- Adding e2e tests, migrations, fixtures, or dependencies.
+- Testing statuses that are present but invalid. `PATCH rejects an invalid status` already covers that.
+- Refactoring or renaming existing tests or helpers.
+
+## Files likely to change
+- test/api.test.ts: add the four new tests.
+
+## Needs human
+no
+
+blob
+mark :40
+data 258
+---
+id: T-002
+title: Search papers by title or author
+status: specced
+type: feature
+priority: 2
+depends_on: []
+source: seed
+---
+## Request
+
+Add a search box above the list that filters papers as you type, matching the title or the authors, case-insensitive.
+
+blob
+mark :41
+data 305
+---
+id: T-006
+title: Add a paper from a form
+status: specced
+type: feature
+priority: 4
+depends_on: []
+source: seed
+---
+## Request
+
+Add a small form to add a paper by arXiv id, title, authors, year, summary and tags. It needs a new POST /api/papers endpoint that validates input and rejects duplicate ids.
+
+blob
+mark :42
+data 336
+---
+id: T-011
+title: Backfill API tests for status updates
+status: specced
+type: chore
+priority: 3
+depends_on: []
+source: seed
+---
+## Request
+
+Add tests for PATCH /api/papers/:id covering an unknown paper id (404), a body that is not JSON (400), a missing status field (400), and that a successful update is visible in a following GET.
+
+commit refs/heads/main
+mark :43
+author patchy631 <arsingh1131@gmail.com> 1796244583 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796244583 +0400
+data 37
+factory: specs for T-002 T-011 T-006
+from :33
+M 100644 :34 factory/runs/T-002.json
+M 100644 :35 factory/runs/T-006.json
+M 100644 :36 factory/runs/T-011.json
+M 100644 :37 factory/specs/T-002.md
+M 100644 :38 factory/specs/T-006.md
+M 100644 :39 factory/specs/T-011.md
+M 100644 :40 factory/tickets/T-002.md
+M 100644 :41 factory/tickets/T-006.md
+M 100644 :42 factory/tickets/T-011.md
+
+blob
+mark :44
+data 381
+{
+  "ticket": "T-002",
+  "title": "Search papers by title or author",
+  "startedAt": "2026-12-02T20:49:28.782Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:28.782Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:43.646Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    }
+  ]
+}
+
+blob
+mark :45
+data 372
+{
+  "ticket": "T-006",
+  "title": "Add a paper from a form",
+  "startedAt": "2026-12-02T20:49:43.072Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:43.073Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:44.168Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    }
+  ]
+}
+
+blob
+mark :46
+data 1345
+{
+  "ticket": "T-011",
+  "title": "Backfill API tests for status updates",
+  "startedAt": "2026-12-02T20:48:54.222Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:48:54.223Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:43.895Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T20:51:03.179Z",
+      "stage": "build",
+      "round": 1,
+      "branch": "worktree-agent-ab01bdb8a399eae7c",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-ab01bdb8a399eae7c"
+    },
+    {
+      "at": "2026-12-02T20:51:03.543Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T20:52:09.397Z",
+      "stage": "evaluate",
+      "round": 1,
+      "verdict": "PASS",
+      "feedback": "All 5 criteria met; check 24/24, e2e 30/30; diff only test/api.test.ts +41"
+    },
+    {
+      "at": "2026-12-02T20:52:30.692Z",
+      "stage": "approve",
+      "decision": "MERGE",
+      "reason": "Only adds the four spec tests in test/api.test.ts against an in-memory DB; no source, migration or data touched"
+    },
+    {
+      "at": "2026-12-02T20:52:30.953Z",
+      "stage": "status",
+      "from": "reviewing",
+      "to": "approved"
+    }
+  ]
+}
+
+blob
+mark :47
+data 259
+---
+id: T-002
+title: Search papers by title or author
+status: building
+type: feature
+priority: 2
+depends_on: []
+source: seed
+---
+## Request
+
+Add a search box above the list that filters papers as you type, matching the title or the authors, case-insensitive.
+
+blob
+mark :48
+data 306
+---
+id: T-006
+title: Add a paper from a form
+status: building
+type: feature
+priority: 4
+depends_on: []
+source: seed
+---
+## Request
+
+Add a small form to add a paper by arXiv id, title, authors, year, summary and tags. It needs a new POST /api/papers endpoint that validates input and rejects duplicate ids.
+
+blob
+mark :49
+data 337
+---
+id: T-011
+title: Backfill API tests for status updates
+status: approved
+type: chore
+priority: 3
+depends_on: []
+source: seed
+---
+## Request
+
+Add tests for PATCH /api/papers/:id covering an unknown paper id (404), a body that is not JSON (400), a missing status field (400), and that a successful update is visible in a following GET.
+
+commit refs/heads/main
+mark :50
+author patchy631 <arsingh1131@gmail.com> 1796244751 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796244751 +0400
+data 37
+factory: ledger before merging T-011
+from :43
+M 100644 :44 factory/runs/T-002.json
+M 100644 :45 factory/runs/T-006.json
+M 100644 :46 factory/runs/T-011.json
+M 100644 :47 factory/tickets/T-002.md
+M 100644 :48 factory/tickets/T-006.md
+M 100644 :49 factory/tickets/T-011.md
+
+commit refs/heads/main
+mark :51
+author patchy631 <arsingh1131@gmail.com> 1796244652 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796244652 +0400
+data 104
+T-011: Backfill API tests for status updates
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+from :43
+
+commit refs/heads/main
+mark :52
+author patchy631 <arsingh1131@gmail.com> 1796244752 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796244752 +0400
+data 59
+factory: merge T-011 Backfill API tests for status updates
+from :50
+merge :51
+
+blob
+mark :53
+data 1593
+{
+  "ticket": "T-011",
+  "title": "Backfill API tests for status updates",
+  "startedAt": "2026-12-02T20:48:54.222Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:48:54.223Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:43.895Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T20:51:03.179Z",
+      "stage": "build",
+      "round": 1,
+      "branch": "worktree-agent-ab01bdb8a399eae7c",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-ab01bdb8a399eae7c"
+    },
+    {
+      "at": "2026-12-02T20:51:03.543Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T20:52:09.397Z",
+      "stage": "evaluate",
+      "round": 1,
+      "verdict": "PASS",
+      "feedback": "All 5 criteria met; check 24/24, e2e 30/30; diff only test/api.test.ts +41"
+    },
+    {
+      "at": "2026-12-02T20:52:30.692Z",
+      "stage": "approve",
+      "decision": "MERGE",
+      "reason": "Only adds the four spec tests in test/api.test.ts against an in-memory DB; no source, migration or data touched"
+    },
+    {
+      "at": "2026-12-02T20:52:30.953Z",
+      "stage": "status",
+      "from": "reviewing",
+      "to": "approved"
+    },
+    {
+      "at": "2026-12-02T20:52:32.832Z",
+      "stage": "merge",
+      "result": "merged",
+      "branch": "worktree-agent-ab01bdb8a399eae7c",
+      "commit": "b036763"
+    }
+  ],
+  "outcome": "merged",
+  "finishedAt": "2026-12-02T20:52:32.833Z"
+}
+
+blob
+mark :54
+data 335
+---
+id: T-011
+title: Backfill API tests for status updates
+status: merged
+type: chore
+priority: 3
+depends_on: []
+source: seed
+---
+## Request
+
+Add tests for PATCH /api/papers/:id covering an unknown paper id (404), a body that is not JSON (400), a missing status field (400), and that a successful update is visible in a following GET.
+
+commit refs/heads/main
+mark :55
+author patchy631 <arsingh1131@gmail.com> 1796244752 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796244752 +0400
+data 22
+factory: T-011 merged
+from :52
+M 100644 :53 factory/runs/T-011.json
+M 100644 :54 factory/tickets/T-011.md
+
+blob
+mark :56
+data 1336
+{
+  "ticket": "T-002",
+  "title": "Search papers by title or author",
+  "startedAt": "2026-12-02T20:49:28.782Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:28.782Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:43.646Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T20:54:19.604Z",
+      "stage": "build",
+      "round": 1,
+      "branch": "worktree-agent-ad561de7bc404e381",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-ad561de7bc404e381"
+    },
+    {
+      "at": "2026-12-02T20:54:19.898Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T20:57:26.121Z",
+      "stage": "evaluate",
+      "round": 1,
+      "verdict": "PASS",
+      "feedback": "All 6 criteria met; check 20/20, e2e 35/35; focus ring verified at both widths/themes"
+    },
+    {
+      "at": "2026-12-02T20:58:38.005Z",
+      "stage": "approve",
+      "decision": "MERGE",
+      "reason": "Client-only search box within spec; escalation check passed; no server, data or security changes"
+    },
+    {
+      "at": "2026-12-02T20:58:38.342Z",
+      "stage": "status",
+      "from": "reviewing",
+      "to": "approved"
+    }
+  ]
+}
+
+blob
+mark :57
+data 1464
+{
+  "ticket": "T-006",
+  "title": "Add a paper from a form",
+  "startedAt": "2026-12-02T20:49:43.072Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:43.073Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:44.168Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T20:53:19.217Z",
+      "stage": "build",
+      "round": 1,
+      "branch": "worktree-agent-af9d8b35c10347fa4",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-af9d8b35c10347fa4"
+    },
+    {
+      "at": "2026-12-02T20:53:19.629Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T20:54:46.870Z",
+      "stage": "evaluate",
+      "round": 1,
+      "verdict": "PASS",
+      "feedback": "All 6 criteria met; check 24/24, e2e 34/34; 4 screenshots verified"
+    },
+    {
+      "at": "2026-12-02T20:55:47.272Z",
+      "stage": "approve",
+      "decision": "ESCALATE",
+      "reason": "Diff is 539 lines, over the 400-line limit"
+    },
+    {
+      "at": "2026-12-02T20:55:47.556Z",
+      "stage": "needs-human",
+      "from": "reviewing",
+      "to": "needs-human",
+      "note": "diff 539 lines exceeds 400-line limit; passed inspection, review POST /api/papers validation and 409 handling"
+    }
+  ],
+  "outcome": "needs-human",
+  "finishedAt": "2026-12-02T20:55:47.557Z"
+}
+
+blob
+mark :58
+data 259
+---
+id: T-002
+title: Search papers by title or author
+status: approved
+type: feature
+priority: 2
+depends_on: []
+source: seed
+---
+## Request
+
+Add a search box above the list that filters papers as you type, matching the title or the authors, case-insensitive.
+
+blob
+mark :59
+data 309
+---
+id: T-006
+title: Add a paper from a form
+status: needs-human
+type: feature
+priority: 4
+depends_on: []
+source: seed
+---
+## Request
+
+Add a small form to add a paper by arXiv id, title, authors, year, summary and tags. It needs a new POST /api/papers endpoint that validates input and rejects duplicate ids.
+
+commit refs/heads/main
+mark :60
+author patchy631 <arsingh1131@gmail.com> 1796245118 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796245118 +0400
+data 37
+factory: ledger before merging T-002
+from :55
+M 100644 :56 factory/runs/T-002.json
+M 100644 :57 factory/runs/T-006.json
+M 100644 :58 factory/tickets/T-002.md
+M 100644 :59 factory/tickets/T-006.md
+
+commit refs/heads/main
+mark :61
+author patchy631 <arsingh1131@gmail.com> 1796244850 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796244850 +0400
+data 99
+T-002: Search papers by title or author
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+from :43
+
+commit refs/heads/main
+mark :62
+author patchy631 <arsingh1131@gmail.com> 1796245120 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796245120 +0400
+data 54
+factory: merge T-002 Search papers by title or author
+from :60
+merge :61
+
+blob
+mark :63
+data 1584
+{
+  "ticket": "T-002",
+  "title": "Search papers by title or author",
+  "startedAt": "2026-12-02T20:49:28.782Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:28.782Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:43.646Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T20:54:19.604Z",
+      "stage": "build",
+      "round": 1,
+      "branch": "worktree-agent-ad561de7bc404e381",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-ad561de7bc404e381"
+    },
+    {
+      "at": "2026-12-02T20:54:19.898Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T20:57:26.121Z",
+      "stage": "evaluate",
+      "round": 1,
+      "verdict": "PASS",
+      "feedback": "All 6 criteria met; check 20/20, e2e 35/35; focus ring verified at both widths/themes"
+    },
+    {
+      "at": "2026-12-02T20:58:38.005Z",
+      "stage": "approve",
+      "decision": "MERGE",
+      "reason": "Client-only search box within spec; escalation check passed; no server, data or security changes"
+    },
+    {
+      "at": "2026-12-02T20:58:38.342Z",
+      "stage": "status",
+      "from": "reviewing",
+      "to": "approved"
+    },
+    {
+      "at": "2026-12-02T20:58:40.397Z",
+      "stage": "merge",
+      "result": "merged",
+      "branch": "worktree-agent-ad561de7bc404e381",
+      "commit": "e2c0c53"
+    }
+  ],
+  "outcome": "merged",
+  "finishedAt": "2026-12-02T20:58:40.398Z"
+}
+
+blob
+mark :64
+data 257
+---
+id: T-002
+title: Search papers by title or author
+status: merged
+type: feature
+priority: 2
+depends_on: []
+source: seed
+---
+## Request
+
+Add a search box above the list that filters papers as you type, matching the title or the authors, case-insensitive.
+
+commit refs/heads/main
+mark :65
+author patchy631 <arsingh1131@gmail.com> 1796245120 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796245120 +0400
+data 22
+factory: T-002 merged
+from :62
+M 100644 :63 factory/runs/T-002.json
+M 100644 :64 factory/tickets/T-002.md
+
+blob
+mark :66
+data 1629
+{
+  "ticket": "T-006",
+  "title": "Add a paper from a form",
+  "startedAt": "2026-12-02T20:49:43.072Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:43.073Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:44.168Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T20:53:19.217Z",
+      "stage": "build",
+      "round": 1,
+      "branch": "worktree-agent-af9d8b35c10347fa4",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-af9d8b35c10347fa4"
+    },
+    {
+      "at": "2026-12-02T20:53:19.629Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T20:54:46.870Z",
+      "stage": "evaluate",
+      "round": 1,
+      "verdict": "PASS",
+      "feedback": "All 6 criteria met; check 24/24, e2e 34/34; 4 screenshots verified"
+    },
+    {
+      "at": "2026-12-02T20:55:47.272Z",
+      "stage": "approve",
+      "decision": "ESCALATE",
+      "reason": "Diff is 539 lines, over the 400-line limit"
+    },
+    {
+      "at": "2026-12-02T20:55:47.556Z",
+      "stage": "needs-human",
+      "from": "reviewing",
+      "to": "needs-human",
+      "note": "diff 539 lines exceeds 400-line limit; passed inspection, review POST /api/papers validation and 409 handling"
+    },
+    {
+      "at": "2026-12-02T21:09:18.834Z",
+      "stage": "status",
+      "from": "needs-human",
+      "to": "approved",
+      "note": "approved by human"
+    }
+  ],
+  "outcome": "needs-human",
+  "finishedAt": "2026-12-02T20:55:47.557Z"
+}
+
+blob
+mark :67
+data 306
+---
+id: T-006
+title: Add a paper from a form
+status: approved
+type: feature
+priority: 4
+depends_on: []
+source: seed
+---
+## Request
+
+Add a small form to add a paper by arXiv id, title, authors, year, summary and tags. It needs a new POST /api/papers endpoint that validates input and rejects duplicate ids.
+
+commit refs/heads/main
+mark :68
+author patchy631 <arsingh1131@gmail.com> 1796245759 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796245759 +0400
+data 37
+factory: ledger before merging T-006
+from :65
+M 100644 :66 factory/runs/T-006.json
+M 100644 :67 factory/tickets/T-006.md
+
+blob
+mark :69
+data 1785
+{
+  "ticket": "T-006",
+  "title": "Add a paper from a form",
+  "startedAt": "2026-12-02T20:49:43.072Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:43.073Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:44.168Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T20:53:19.217Z",
+      "stage": "build",
+      "round": 1,
+      "branch": "worktree-agent-af9d8b35c10347fa4",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-af9d8b35c10347fa4"
+    },
+    {
+      "at": "2026-12-02T20:53:19.629Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T20:54:46.870Z",
+      "stage": "evaluate",
+      "round": 1,
+      "verdict": "PASS",
+      "feedback": "All 6 criteria met; check 24/24, e2e 34/34; 4 screenshots verified"
+    },
+    {
+      "at": "2026-12-02T20:55:47.272Z",
+      "stage": "approve",
+      "decision": "ESCALATE",
+      "reason": "Diff is 539 lines, over the 400-line limit"
+    },
+    {
+      "at": "2026-12-02T20:55:47.556Z",
+      "stage": "needs-human",
+      "from": "reviewing",
+      "to": "needs-human",
+      "note": "diff 539 lines exceeds 400-line limit; passed inspection, review POST /api/papers validation and 409 handling"
+    },
+    {
+      "at": "2026-12-02T21:09:18.834Z",
+      "stage": "status",
+      "from": "needs-human",
+      "to": "approved",
+      "note": "approved by human"
+    },
+    {
+      "at": "2026-12-02T21:09:19.312Z",
+      "stage": "merge",
+      "result": "conflict",
+      "branch": "worktree-agent-af9d8b35c10347fa4"
+    }
+  ],
+  "outcome": "needs-human",
+  "finishedAt": "2026-12-02T20:55:47.557Z"
+}
+
+commit refs/heads/main
+mark :70
+author patchy631 <arsingh1131@gmail.com> 1796245759 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796245759 +0400
+data 30
+factory: T-006 merge conflict
+from :68
+M 100644 :69 factory/runs/T-006.json
+
+blob
+mark :71
+data 2994
+{
+  "ticket": "T-006",
+  "title": "Add a paper from a form",
+  "startedAt": "2026-12-02T20:49:43.072Z",
+  "events": [
+    {
+      "at": "2026-12-02T20:49:43.073Z",
+      "stage": "status",
+      "from": "ready",
+      "to": "specced"
+    },
+    {
+      "at": "2026-12-02T20:49:44.168Z",
+      "stage": "status",
+      "from": "specced",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T20:53:19.217Z",
+      "stage": "build",
+      "round": 1,
+      "branch": "worktree-agent-af9d8b35c10347fa4",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-af9d8b35c10347fa4"
+    },
+    {
+      "at": "2026-12-02T20:53:19.629Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T20:54:46.870Z",
+      "stage": "evaluate",
+      "round": 1,
+      "verdict": "PASS",
+      "feedback": "All 6 criteria met; check 24/24, e2e 34/34; 4 screenshots verified"
+    },
+    {
+      "at": "2026-12-02T20:55:47.272Z",
+      "stage": "approve",
+      "decision": "ESCALATE",
+      "reason": "Diff is 539 lines, over the 400-line limit"
+    },
+    {
+      "at": "2026-12-02T20:55:47.556Z",
+      "stage": "needs-human",
+      "from": "reviewing",
+      "to": "needs-human",
+      "note": "diff 539 lines exceeds 400-line limit; passed inspection, review POST /api/papers validation and 409 handling"
+    },
+    {
+      "at": "2026-12-02T21:09:18.834Z",
+      "stage": "status",
+      "from": "needs-human",
+      "to": "approved",
+      "note": "approved by human"
+    },
+    {
+      "at": "2026-12-02T21:09:19.312Z",
+      "stage": "merge",
+      "result": "conflict",
+      "branch": "worktree-agent-af9d8b35c10347fa4"
+    },
+    {
+      "at": "2026-12-02T21:09:27.813Z",
+      "stage": "status",
+      "from": "approved",
+      "to": "building"
+    },
+    {
+      "at": "2026-12-02T21:10:49.566Z",
+      "stage": "build",
+      "round": 2,
+      "branch": "worktree-agent-a847f852ee93cb609",
+      "worktree": "/Users/akshay/Eigen/ai-software-factory/.claude/worktrees/agent-a847f852ee93cb609"
+    },
+    {
+      "at": "2026-12-02T21:10:49.815Z",
+      "stage": "status",
+      "from": "building",
+      "to": "reviewing"
+    },
+    {
+      "at": "2026-12-02T21:12:18.025Z",
+      "stage": "evaluate",
+      "round": 2,
+      "verdict": "PASS",
+      "feedback": "All 6 criteria met after merge resolution; check 28/28, e2e 39/39; no T-011/T-002 tests lost"
+    },
+    {
+      "at": "2026-12-02T21:12:36.488Z",
+      "stage": "approve",
+      "decision": "ESCALATE",
+      "reason": "Diff is 539 lines, over the 400-line limit (round 2, merge resolution only)"
+    },
+    {
+      "at": "2026-12-02T21:12:36.743Z",
+      "stage": "needs-human",
+      "from": "reviewing",
+      "to": "needs-human",
+      "note": "round 2 diff 539 lines exceeds 400-line limit; only change since human approval is the merge-conflict resolution"
+    }
+  ],
+  "outcome": "needs-human",
+  "finishedAt": "2026-12-02T21:12:36.744Z"
+}
+
+commit refs/heads/main
+mark :72
+author patchy631 <arsingh1131@gmail.com> 1796245957 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796245957 +0400
+data 33
+factory: T-006 round 2 escalated
+from :70
+M 100644 :71 factory/runs/T-006.json
+M 100644 :59 factory/tickets/T-006.md
+
+commit refs/heads/main
+mark :73
+author patchy631 <arsingh1131@gmail.com> 1796369226 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796369226 +0400
+data 1171
+Package the factory as a Claude Code plugin
+
+Move the agents, skills, hooks and CLI from .claude/ and scripts/factory/
+into plugins/factory/, and make the repo its own marketplace, so another
+project installs the factory with two commands and /factory:init instead of
+copying files by hand.
+
+- Skills become /factory:run, board, approve, reject, add and init.
+- bin/factory puts the CLI on Claude's PATH as `factory`.
+- Agents read setup/check/e2e/screenshot from factory/config.json.
+- Hooks work for any stack: per-glob editChecks, a stop cord that no longer
+  needs package.json, and both no-op without factory/config.json.
+- Migration path and destructive pattern move into the config.
+- /factory:init writes config, permissions, worktree.baseRef, .gitignore
+  and ticket folders after one confirmation.
+- Hook commands use $CLAUDE_PLUGIN_ROOT without braces: the braced form
+  resolved to another plugin's directory when two plugins hooked
+  SubagentStop, and the stop cord never ran.
+- Fix preflight misreading the first porcelain line after trim().
+- README: rewrite the adoption section around the plugin.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :72
+
+commit refs/heads/main
+mark :74
+author patchy631 <arsingh1131@gmail.com> 1796369753 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796369753 +0400
+data 643
+README: fill gaps for using and adopting the plugin
+
+- Fix leftovers: "install into", check command in the merge queue step,
+  /factory:approve and /factory:reject in the escalation section.
+- Explain the clean-main requirement before the first run.
+- Add how to update the plugin, what /factory:init leaves in a repo,
+  how to set ticket priority and depends_on, and a non-Node config example.
+- Add "Moving from a copied kit" so old .claude/ copies don't run beside
+  the plugin's hooks.
+- Add a troubleshooting table.
+- Label the settings column as this repo's values, not defaults.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :73
+
+commit refs/heads/main
+mark :75
+author Akshay Pachaar <38653995+patchy631@users.noreply.github.com> 1796370062 +0530
+committer GitHub <noreply@github.com> 1796370062 +0530
+data 96
+Merge pull request #2 from patchy631/factory-plugin
+
+Package the factory as a Claude Code pluginfrom :72
+merge :74
+
+commit refs/heads/main
+mark :76
+author patchy631 <arsingh1131@gmail.com> 1796579426 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796579426 +0400
+data 82
+README: add banner image
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :75
+
+commit refs/heads/main
+mark :77
+author patchy631 <arsingh1131@gmail.com> 1796579945 +0400
+committer patchy631 <arsingh1131@gmail.com> 1796579945 +0400
+data 135
+README: standard repo header with banner, tagline and badges; add MIT LICENSE
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+from :76
+
+commit refs/heads/main
+mark :78
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797399716 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797399716 +0200
+data 57
+feat(factory): add coordinator authority and policy pins
+from :77
+
+commit refs/heads/main
+mark :79
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797420241 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797420241 +0200
+data 757
+feat(factory): fence coordinator operations with process identity
+
+Track operation child processes by PID and start identity, verify
+quiescence before handoff, finish, and recovery, and treat a reused PID
+as dead. Revalidate the registered checkout and HEAD under the writer
+lock for registration, reservations, guarded writes, and recovery.
+Route guarded CLI writes through an operation token and advance the
+expected revision on linked completion. Add ownership-proof tests for
+linked-worktree races, worker-side isolation, and independent-clone
+snapshot reads.
+
+Milestone 3a remains incomplete: independent clones can still
+self-register, and no supervisor binds station processes to operations.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+from :78
+
+commit refs/heads/main
+mark :80
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797420243 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797420243 +0200
+data 506
+feat(factory): fail closed run, reject, init and spec writes
+
+Until a coordinator-backed path is qualified, the run, reject and init
+skills stop before selecting tickets or writing factory state. The spec
+writer returns its draft instead of writing factory/specs/, and the
+evaluator writes evidence only to a supervisor-provided scratch
+directory outside all checkouts. The listener reports coordinator
+status before its existing fail-closed exit.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+from :79
+
+commit refs/heads/main
+mark :81
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797420246 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797420246 +0200
+data 388
+docs(factory): record 3a ownership design and handoff checkpoints
+
+Add the 3a ownership model to PLAN.md: authority-side factory/ tree
+check, two-party handover, operation ownership by a long-lived
+supervisor, and the proof matrix. Record the two follow-up handoff
+checkpoints with validation evidence and the remaining blockers.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+from :80
+
+commit refs/heads/main
+mark :82
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797424015 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797424015 +0200
+data 908
+feat(factory): add host-local authority handover and guarded spec writes
+
+- Route coordinator registration, reads, release and acceptance through a
+  host-local authority pointer keyed by normalized network origin.
+- Add a one-use two-party handover (coordinator-release/coordinator-accept)
+  bound to generations, factory/ checkpoint, head, tree, policy digest and nonce.
+- Checkpoint the published factory/ tree and HEAD; refuse mutation on drift.
+- Route spec and kaizen writes through spec-accept and kaizen-add under an
+  active operation token; reject skill now uses these commands.
+- Reject merges whose candidate changes coordinator-owned factory/ files.
+- Record the explicit host-local authority decision in ADR 004 addendum.
+- Replace the removed /proc-based recovery fixtures with process-state
+  tests; run and listener remain disabled.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+from :81
+
+commit refs/heads/main
+mark :83
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797424019 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797424019 +0200
+data 348
+docs(factory): update repo rules and 3a handoff evidence
+
+- Add owner standards, check/CI command details, import boundaries and the
+  coordinator write rules to CLAUDE.md.
+- Record the 3a continuation checkpoints and final proof matrix in the handoff,
+  marking superseded earlier claims.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+from :82
+
+commit refs/heads/main
+mark :84
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797426056 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797426056 +0200
+data 238
+chore(repo): ignore local runtime artifacts
+
+Ignore plan-review and review session data, CI output, local agent
+databases, tool ignore files, AGENTS.md and the 3a research prompt.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+from :83
+
+commit refs/heads/main
+mark :85
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797426056 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797426056 +0200
+data 99
+chore(claude): enable plan-review plugin
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+from :84
+
+commit refs/heads/main
+mark :86
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797470370 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797470370 +0200
+data 667
+feat(factory): add immutable history v1 bootstrap
+
+Add migrate-ledger with --dry-run, --check and --write. The write publishes
+the digested v1 genesis at factory/history/v1/00000000.json through the
+coordinator guard, bound to the exact source revision and inventory digest
+from the dry run. Legacy ticket, run, spec and kaizen bytes are preserved in
+the record, along with explicit unknowns and operator resolutions.
+
+The coordinator handover now binds the history tail (sequence, digest and
+previous digest) so a receiving checkout must match the released history.
+Ordinary ticket commands still use the v0 writers; the history-backed cutover
+remains a later gate.
+from :85
+
+commit refs/heads/main
+mark :87
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797470378 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797470378 +0200
+data 259
+test(factory): pin protected path policy to ADR 004
+
+decision-coverage now fails when factory/config.json or the starter template
+changes alwaysEscalate without a matching ADR 004 update, and checks that ADR
+004 names every protected path in the repo config.
+from :86
+
+commit refs/heads/main
+mark :88
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495484 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495484 +0200
+data 695
+fix(ci): full-history checkout and tolerant /proc environ scan
+
+- check.yml: fetch-depth 0. history.test.ts derives legacy rejections from
+  commit 05da232; the default depth-1 clone made it fail on every CI run
+  (reproduced locally with git clone --depth 1).
+- coordinator: unrelated same-uid processes caught between fork and exec
+  (observed: systemd-spawned "(podman)", "(surreal)") deny
+  /proc/<pid>/environ with EACCES for a short window, which failed handoff
+  and merge intermittently in CI. Retry with backoff (~0.6 s) and accept the
+  denial once that exact process identity is dead; a live process that keeps
+  denying still fails closed. The error now names the process and errno.
+from :87
+
+commit refs/heads/main
+mark :89
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797486469 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495879 +0200
+data 129
+chore(review): add ai-software-factory-code-review skill and draft ADR 009
+
+ADR 008 is taken by plan intake on feat/matx-canary.
+from :88
+
+commit refs/heads/main
+mark :90
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797499830 +0200
+committer GitHub <noreply@github.com> 1797499830 +0200
+data 121
+Merge pull request #1 from tomkabel/feat/factory-coordinator-3a
+
+feat(factory): add coordinator authority and policy pinsfrom :77
+merge :88
+
+commit refs/heads/main
+mark :91
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797438209 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495675 +0200
+data 452
+feat(factory): supervised canary opt-in (ADR 006)
+
+supervisedCanary policy key (in the digest, template ships null) lifts the 3a
+stop for one opted-in repository: one ticket per session, stop at approved,
+human runs human-approve + merge. spec-accept/kaizen-add read the operation
+token operation-exec exports; approve events record mustEscalate from
+escalation-check. Station tiers unchanged (ADR 003).
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+from :88
+
+commit refs/heads/main
+mark :92
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797439141 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495675 +0200
+data 404
+fix(factory): submodule checkouts register; alwaysEscalate globs
+
+worktreeRoots resolves worktree-list entries to their real top level, so a
+submodule checkout (gitdir under .git/modules) can register as coordinator
+while linked worktrees stay workers. alwaysEscalate entries with * or ? match
+as anchored globs; exact and dir/ prefix semantics unchanged.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+from :91
+
+commit refs/heads/main
+mark :93
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797465336 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495675 +0200
+data 489
+feat(factory): pull requests as the human review gate (ADR 007)
+
+factory pr-sync opens a PR for every ticket waiting on a person (approved
+canary stop or escalation) and turns the decision into the ledger: a GitHub
+merge goes through human-approve + merge of the merge commit, a close
+rejects the ticket with the last comment as reason and an optional kaizen
+item. review: / kaizen: comment lines, latency from PR timestamps.
+Opt-in via policy pullRequests; absent keeps existing digests.
+from :92
+
+commit refs/heads/main
+mark :94
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797485055 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495675 +0200
+data 152
+fix(factory): stale-PR guard, retry-safe pr-decision, adopt existing PR, safe review minutes
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+from :93
+
+commit refs/heads/main
+mark :95
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797485390 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495702 +0200
+data 377
+feat(factory): plan intake from repository sources (ADR 008)
+
+factory intake reads factory/intake.json, runs each source command with
+the ledger on stdin and files one ticket per <source>#<id> key no ticket
+carries yet, through factory add. Dry run unless --apply; a second run
+files nothing; existing: links hand-filed tickets.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+from :94
+
+commit refs/heads/main
+mark :96
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797500072 +0200
+committer GitHub <noreply@github.com> 1797500072 +0200
+data 134
+Merge pull request #6 from tomkabel/feat/matx-canary
+
+feat(factory): supervised canary, PR review gate and plan intake (ADR 006–008)from :90
+merge :95
+
+commit refs/heads/main
+mark :97
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797491003 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495842 +0200
+data 482
+feat(factory): stuck tickets get an assigned GitHub issue (ADR 007 amendment)
+
+pr-sync opens a factory:stuck issue, assigned to the gh user, for a ticket
+that waits on a person without a PR (needs-human with no PR, approved that
+cannot get one, or specced/building/reviewing with no event for 120 min).
+The issue closes itself when the ticket moves on; closing it with
+reject: <reason> rejects the ticket, closing it without snoozes it until
+the ticket gets stuck for a new reason.
+from :95
+
+commit refs/heads/main
+mark :98
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797500338 +0200
+committer GitHub <noreply@github.com> 1797500338 +0200
+data 132
+Merge pull request #4 from tomkabel/feat/stuck-alerts
+
+feat(factory): stuck tickets get an assigned GitHub issue (ADR 007 amendment)from :96
+merge :97
+
+commit refs/heads/main
+mark :99
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797500359 +0200
+committer GitHub <noreply@github.com> 1797500359 +0200
+data 48
+Merge branch 'main' into chore/code-review-skillfrom :89
+merge :98
+
+commit refs/heads/main
+mark :100
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797500811 +0200
+committer GitHub <noreply@github.com> 1797500811 +0200
+data 135
+Merge pull request #3 from tomkabel/chore/code-review-skill
+
+chore(review): add ai-software-factory-code-review skill and draft ADR 008from :98
+merge :99
+
+commit refs/heads/main
+mark :101
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495484 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797495484 +0200
+data 114
+chore: point plugin metadata and docs at tomkabel fork
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+from :77
+
+commit refs/heads/main
+mark :102
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797499854 +0200
+committer GitHub <noreply@github.com> 1797499854 +0200
+data 55
+Merge branch 'main' into chore/rebrand-fork-to-tomkabelfrom :101
+merge :90
+
+commit refs/heads/main
+mark :103
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797500362 +0200
+committer GitHub <noreply@github.com> 1797500362 +0200
+data 55
+Merge branch 'main' into chore/rebrand-fork-to-tomkabelfrom :102
+merge :98
+
+commit refs/heads/main
+mark :104
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797501445 +0200
+committer GitHub <noreply@github.com> 1797501445 +0200
+data 122
+Merge pull request #5 from tomkabel/chore/rebrand-fork-to-tomkabel
+
+chore: point plugin metadata and docs at tomkabel forkfrom :100
+merge :103
+
+commit refs/heads/main
+mark :105
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797501701 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797501701 +0200
+data 260
+fix(factory): canary stations run in the foreground
+
+A live T-004 run launched its builder in the background and ended its turn
+('waiting for its report'); claude -p exited, the builder finished unseen,
+and the ticket was left in building with no build event.
+from :104
+
+commit refs/heads/main
+mark :106
+author Tom Kristian Abel <191489531+tomkabel@users.noreply.github.com> 1797502109 +0200
+committer GitHub <noreply@github.com> 1797502109 +0200
+data 112
+Merge pull request #7 from tomkabel/fix/foreground-stations
+
+fix(factory): canary stations run in the foregroundfrom :104
+merge :105
+
+commit refs/heads/main
+mark :107
+author tomkabel <191489531+tomkabel@users.noreply.github.com> 1797505544 +0200
+committer tomkabel <191489531+tomkabel@users.noreply.github.com> 1797505544 +0200
+data 125
+chore: add graphify and code-review-graph agent routing and hooks
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+from :106
+

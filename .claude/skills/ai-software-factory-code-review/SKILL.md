@@ -94,7 +94,10 @@ Whenever an `origin` remote exists, fetch the default branch first (`git fetch o
 7. Find the round, as "Rounds" below says.
 
 **Diff mode.** Use `base = $(git merge-base origin/<default> HEAD)`. Collect `git diff <base>` (this includes
-uncommitted changes), `git diff --numstat <base>`, and `git log --oneline <base>..HEAD`.
+uncommitted changes), `git diff --numstat <base>`, and `git log --oneline <base>..HEAD`. Also collect
+`git ls-files --others --exclude-standard` (untracked files, which `git diff` omits) and add each listed file's content
+to the diff. If the diff is empty (no committed, uncommitted or untracked changes), stop and report that there is
+nothing to review; do not print a verdict.
 
 **Paths mode.** Read the named files. There is no diff, so the history and product finders, origin labels and the
 walkthrough do not apply.

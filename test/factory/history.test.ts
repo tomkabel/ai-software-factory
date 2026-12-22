@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { createRecord, DOMAIN_EVENT_KINDS, readHistory, recordDigest, replayRecords, replayTicketStates, validateDomainEvent, type DomainEvent } from "../../plugins/factory/scripts/history.ts";
 import { planLegacyMigration, restoreSnapshotToScratch, verifyLegacyMigrationSource, writeMigrationGenesis } from "../../plugins/factory/scripts/legacy-migration.ts";
 import { appendUnderWriterLock, classifyIntentRecovery, createCheckpointReceipt, verifyCheckpointReceipt } from "../../plugins/factory/scripts/history-store.ts";
@@ -17,11 +18,11 @@ const data = {
   judgeVerdict: "FAIL", humanVerdict: "PASS", parents: ["a".repeat(40), "b".repeat(40)], tree: "d".repeat(40),
   provider: "fixture", model: "fixture", costUsd: 0, activity: "review", fixTicketId: "T-002", severity: "low",
   summary: "fixture", item: "fixture", discoveredAt: "2026-12-01T00:00:00.000Z", status: "confirmed", revertCommit: "e".repeat(40),
-  targetCommit: "a".repeat(40), resolution: "fixture",
+  targetCommit: "a".repeat(40), resolution: "fixture", initialStatus: "ready",
 };
 
 const required: Record<(typeof DOMAIN_EVENT_KINDS)[number], string[]> = {
-  intake: ["title", "type", "priority", "source"], edit: ["revision", "fields"],
+  intake: ["title", "type", "priority", "source", "initialStatus"], edit: ["revision", "fields"],
   transition: ["from", "to", "actor", "reason", "evidence"], spec: ["revision", "contentDigest"],
   build: ["attemptId", "sessionId", "candidateCommit", "baseCommit"], evaluate: ["attemptId", "candidateCommit", "verdict", "criteria"],
   approve: ["actor", "reason", "candidateCommit", "policyDigest"], "human-review": ["actor", "decision", "activeMinutes", "reason"],
@@ -35,6 +36,21 @@ const required: Record<(typeof DOMAIN_EVENT_KINDS)[number], string[]> = {
 function event(kind: DomainEvent["kind"], overrides: Record<string, unknown> = {}): DomainEvent {
   return { eventVersion: 1, kind, ticketId: "T-001", occurredAt: null, recordedAt: "2026-12-16T00:00:00.000Z",
     provenance: ["fixture"], data: { ...data, ...(kind === "merge" ? { mergeCommit: "f".repeat(40) } : {}), ...overrides } };
+}
+
+// Legacy factory history rewritten to the factory/ paths only (git fast-export stream). Its commit hashes
+// differ from the source repository; 736c655 is 05da232 here. Regenerate only with a deliberate fixture change.
+const legacyFactoryStream = fileURLToPath(new URL("../fixtures/legacy-factory/history.fast-export", import.meta.url));
+
+function legacyFactoryRepo(context: { after(fn: () => void): void }): string {
+  const root = mkdtempSync(join(tmpdir(), "factory-legacy-"));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [args, input] of [[["init", "-q", "-b", "main"], undefined], [["fast-import", "--quiet"], readFileSync(legacyFactoryStream)],
+    [["reset", "-q", "--hard", "main"], undefined]] as const) {
+    const result = spawnSync("git", [...args], { cwd: root, input, encoding: "utf8" });
+    if (result.error || result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.error ?? result.stderr}`);
+  }
+  return root;
 }
 
 test("every v1 domain event kind has required fields and rejects a missing required field", () => {
@@ -223,7 +239,8 @@ appendUnderWriterLock(directory, request, (work) => work(), request.projections.
     });
     assert.equal(child.signal, "SIGKILL", `${boundary}: ${child.stderr}`);
     if (boundary === "before-record") {
-      assert.throws(() => readHistory(historyDirectory), /unexpected files in history stream/);
+      assert.equal(readdirSync(join(root, "factory/history")).filter((name) => name.endsWith(".tmp")).length, 1);
+      assert.deepEqual(readHistory(historyDirectory).map((record) => record.kind), ["snapshot", "intent"]);
       continue;
     }
     const records = readHistory(historyDirectory);
@@ -283,8 +300,8 @@ test("migration dry-run freezes all legacy inputs, preserves v0 histories, and c
   assert.throws(() => verifyLegacyMigrationSource(repo.root, plan), /migration inputs must be clean/);
 });
 
-test("production migration inventory retains twelve tickets, three raw runs, nine explicit missing histories and rejection provenance", () => {
-  const plan = planLegacyMigration(process.cwd(), "operator", "2026-12-09T21:12:36.743Z");
+test("legacy migration inventory retains twelve tickets, three raw runs, nine explicit missing histories and rejection provenance", (context) => {
+  const plan = planLegacyMigration(legacyFactoryRepo(context), "operator", "2026-12-09T21:12:36.743Z");
   assert.deepEqual([plan.ticketCount, plan.runCount, plan.specCount], [12, 3, 3]);
   const unknowns = plan.snapshot.payload.unknowns as Array<{ field?: string; ticketId?: string }>;
   assert.equal(unknowns.filter((item) => item.field === "run-history").length, 9);
@@ -292,7 +309,7 @@ test("production migration inventory retains twelve tickets, three raw runs, nin
   for (const id of ["T-001", "T-003", "T-004", "T-005"]) {
     const rejection = events.find((event) => event.ticketId === id && event.kind === "transition" && event.data.to === "rejected");
     assert.ok(rejection, `${id} has a Git-derived rejection transition`);
-    assert.ok(rejection.provenance.includes("git:736c655ccc4a0e9ed09f2c00c368e263e9c5cdfb"));
+    assert.ok(rejection.provenance.includes("git:05da232997c6c9832a1b9febb2cd0d7a1e8d7b8e"));
   }
   const baseline = plan.snapshot.payload.baselineCensus as { m1: { numerator: number; denominator: number }; m6: { missing: number } };
   assert.deepEqual([baseline.m1.numerator, baseline.m1.denominator], [2, 7]);
@@ -304,7 +321,7 @@ test("production migration inventory retains twelve tickets, three raw runs, nin
 });
 
 test("snapshot restore reproduces every inventoried source byte in a scratch tree", (context) => {
-  const plan = planLegacyMigration(process.cwd(), "operator", "2026-12-09T21:12:36.743Z");
+  const plan = planLegacyMigration(legacyFactoryRepo(context), "operator", "2026-12-09T21:12:36.743Z");
   const destination = mkdtempSync(join(tmpdir(), "factory-ledger-restore-"));
   context.after(() => rmSync(destination, { recursive: true, force: true }));
   const restored = restoreSnapshotToScratch(plan.snapshot, destination);

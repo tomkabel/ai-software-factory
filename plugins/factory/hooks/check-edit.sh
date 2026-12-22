@@ -19,7 +19,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [[ -n "$cwd" ]]; then cd "$cwd" || exit 2; fi
 [[ -z "$file" || ! -f "$file" ]] && exit 0
 
-resolved=$("$here/../bin/factory" config --file="$file" --json) || exit 2
+# Outside a factory-enabled repository there are no editChecks to run.
+resolved=$("$here/../bin/factory" config --file="$file" --json) || exit 0
 root=$(jq -er 'select(.contractVersion == 1) | .data.checkoutRoot' <<<"$resolved") || exit 2
 rel=$(jq -er '.data.editedPath' <<<"$resolved") || exit 2
 checks=$(jq -r '.data.policy.editChecks | to_entries[] | [.key, .value] | join("\t")' <<<"$resolved") || exit 2

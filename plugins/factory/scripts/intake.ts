@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { parseTicket } from "./tickets.ts";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "cli.ts");
 export const CONFIG_PATH = "factory/intake.json";
@@ -45,14 +46,20 @@ export function readSources(raw: string): SourceConfig[] {
   });
 }
 
+// parseTicket does not return the source field, so it is read from the validated front matter only.
+function sourceField(ticket: { raw: string; body: string }): string {
+  const header = ticket.raw.slice(0, ticket.raw.length - ticket.body.length);
+  return header.match(/^source:[ \t]*(.*)$/m)?.[1].trim() ?? "";
+}
+
 // Reads id, title, status and source from each ticket's front matter. Read-only.
 export function readLedger(root: string): LedgerTicket[] {
   const dir = join(root, "factory/tickets");
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((file) => /^T-\d{3,}\.md$/.test(file)).sort().map((file) => {
-    const front = readFileSync(join(dir, file), "utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? "";
-    const field = (key: string) => front.match(new RegExp(`^${key}:[ \\t]*(.*)$`, "m"))?.[1].trim() ?? "";
-    return { id: field("id") || file.slice(0, -3), title: field("title"), status: field("status"), source: field("source") || "manual" };
+    const path = join(dir, file);
+    const ticket = parseTicket(readFileSync(path, "utf8"), path);
+    return { id: ticket.id, title: ticket.title, status: ticket.status, source: sourceField(ticket) || "manual" };
   });
 }
 
@@ -87,6 +94,11 @@ export function planSource(source: string, output: unknown, ledger: LedgerTicket
   const byId = new Map(ledger.map((t) => [t.id, t]));
   const seen = new Set<string>();
   const plannedKeys = new Set<string>();
+  const declaredExisting = new Map<string, number>();
+  for (const raw of envelope.items) {
+    const existing = (raw as { existing?: unknown } | null)?.existing;
+    if (typeof existing === "string") declaredExisting.set(existing, (declaredExisting.get(existing) ?? 0) + 1);
+  }
   return envelope.items.map((raw): PlannedItem => {
     const item = validateItem(raw, source);
     const fallbackKey = typeof (raw as { key?: unknown })?.key === "string" ? (raw as { key: string }).key : "(no key)";
@@ -96,6 +108,9 @@ export function planSource(source: string, output: unknown, ledger: LedgerTicket
     const filed = bySource.get(item.key);
     if (filed) return { key: item.key, title: item.title, action: "filed", id: filed.id, status: filed.status };
     if (item.existing) {
+      if ((declaredExisting.get(item.existing) ?? 0) > 1) {
+        return { key: item.key, title: item.title, action: "invalid", detail: `${item.existing} is declared by more than one item in this source` };
+      }
       const ticket = byId.get(item.existing);
       if (!ticket) return { key: item.key, title: item.title, action: "invalid", detail: `existing ticket ${item.existing} is not in the ledger` };
       if (ticket.source !== "manual" && ticket.source !== item.key) {
@@ -135,8 +150,7 @@ function main(): number {
     console.log("Usage: factory intake [--root <checkout>] [--apply] [--json]\nDry run unless --apply. Sources: factory/intake.json (ADR 008).");
     return 0;
   }
-  const root = resolve(values.root ?? (spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout ?? "").trim() ?? ".");
-  const warnings: string[] = [];
+  const root = resolve(values.root ?? (spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout ?? "").trim());
   const configFile = join(root, CONFIG_PATH);
   if (!existsSync(configFile)) {
     if (values.json) console.log(JSON.stringify({ contractVersion: 1, data: { dryRun: !values.apply, sources: [] }, warnings: [`no ${CONFIG_PATH}`] }));
@@ -198,7 +212,7 @@ function main(): number {
   }
   const strip = report.map((r) => ({ ...r, items: r.items.map(({ item: _item, ...rest }) => rest) }));
   if (values.json) {
-    console.log(JSON.stringify({ contractVersion: 1, data: { dryRun: !values.apply, sources: strip }, warnings }));
+    console.log(JSON.stringify({ contractVersion: 1, data: { dryRun: !values.apply, sources: strip }, warnings: [] }));
   } else {
     for (const r of strip) {
       console.log(`${r.name}${r.error ? `: ERROR ${r.error}` : ""}`);
@@ -207,7 +221,6 @@ function main(): number {
         console.log(`  ${p.action.padEnd(7)} ${p.key}${where}${p.detail ? ` - ${p.detail}` : ""}`);
       }
     }
-    for (const w of warnings) console.error(`intake: ${w}`);
     if (!values.apply) console.log("dry run; rerun with --apply to file the new items");
   }
   return failed ? 1 : 0;
