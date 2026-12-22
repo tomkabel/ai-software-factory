@@ -349,8 +349,13 @@ function atomicWrite(path: string, value: unknown): void {
     closeSync(fd);
     fd = undefined;
     renameSync(temporary, path);
-    const directoryFd = openSync(dirname(path), "r");
-    try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
+    // The rename has already replaced `path`, so a failure from here on must not read as "not written".
+    try {
+      const directoryFd = openSync(dirname(path), "r");
+      try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
+    } catch (error) {
+      throw new FactoryError(`${path} was replaced, but syncing its directory failed, so the new content is in place and not yet durable: ${(error as Error).message}`, 3);
+    }
   } catch (error) {
     if (fd !== undefined) {
       try { closeSync(fd); } catch { /* Preserve the original write failure. */ }

@@ -162,7 +162,7 @@ function settle(id: string, prNumber: number, url: string): void {
         addKaizen(id, decision.kaizen);
       } catch (error) {
         outcomes.push({ id, result: "rejected, but the kaizen item was not filed",
-          detail: `${(error as Error).message} (item: ${decision.kaizen})`, url, error: true });
+          detail: `${describeError(error)} (item: ${decision.kaizen})`, url, error: true });
         return;
       }
     }
@@ -355,7 +355,7 @@ function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType
             addKaizen(id, kaizen);
           } catch (error) {
             outcomes.push({ id, result: "rejected, but the kaizen item was not filed",
-              detail: `${(error as Error).message} (item: ${kaizen})`, url: issue.url, error: true });
+              detail: `${describeError(error)} (item: ${kaizen})`, url: issue.url, error: true });
             continue;
           }
         }
@@ -396,6 +396,12 @@ function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType
       outcomes.push({ id, result: "error", detail: (error as Error).message, error: true });
     }
   }
+}
+
+// Includes a cause (such as a failed operation-finish after a failed kaizen-add) so neither failure is hidden.
+function describeError(error: unknown): string {
+  const failure = error as Error;
+  return failure.cause instanceof Error ? `${failure.message}; cause: ${failure.cause.message}` : failure.message;
 }
 
 function statusOf(id: string): string {
