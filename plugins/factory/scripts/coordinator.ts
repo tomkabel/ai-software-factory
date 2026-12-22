@@ -569,11 +569,19 @@ export function releaseCoordinatorHandover(commonDir: string, checkout: string, 
         throw new FactoryError("committed handover record is not a single child of the checkpoint head", 3);
       }
       const receipt: HandoverRelease = { ...record, releaseCommit, releaseRecordPath };
-      writeDesignatedCheckout(originValue, {
-        commonDir: paths.commonDir, checkout: source.checkout, branch: expectedBranch,
-        generation: authority.generation, pendingHandover: receipt,
-      });
-      publishFactoryCheckpoint(paths.stateDir, source.checkout);
+      try {
+        writeDesignatedCheckout(originValue, {
+          commonDir: paths.commonDir, checkout: source.checkout, branch: expectedBranch,
+          generation: authority.generation, pendingHandover: receipt,
+        });
+        publishFactoryCheckpoint(paths.stateDir, source.checkout);
+      } catch (error) {
+        // The release commit already exists on the source branch. Name it so an operator can recover it.
+        const failure = new FactoryError(`handover release commit ${releaseCommit} (${releaseRecordPath}) was created, but publishing the authority pointer or checkpoint failed; recover from that commit: ${error instanceof Error ? error.message : String(error)}`,
+          error instanceof FactoryError ? error.code : 1);
+        failure.cause = error;
+        throw failure;
+      }
       return receipt;
     });
   });

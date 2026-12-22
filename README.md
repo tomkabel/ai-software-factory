@@ -398,21 +398,18 @@ keep adding inline styles, add a line to `CLAUDE.md`, and a rule to
 
 ### Triggering the factory from GitHub issues
 
-With the repo on GitHub, start the listener on your machine, from the root of
-the repository:
+The GitHub listener is disabled until coordinator execution and recovery are
+qualified. `listen-issues.sh` exits 3 with "live dispatch disabled" for any run
+that is not `--dry-run`, so labeling an issue `factory` does not start work.
+`--dry-run` still runs the local preflight:
 
 ```bash
 # in this repo, which loads the plugin from plugins/factory/
-FACTORY_PLUGIN_DIR=plugins/factory plugins/factory/scripts/listen-issues.sh
-# in a project that has the plugin installed (/factory:init prints the path)
-<plugin dir>/scripts/listen-issues.sh           # polls every 60 seconds
-<plugin dir>/scripts/listen-issues.sh --once    # one pass, then exit
+plugins/factory/scripts/listen-issues.sh --dry-run
 ```
 
-Add the `factory` label to an issue. Within a minute the listener files it
-as a ticket, runs `claude -p "/factory:run <id>"` headless and comments the
-result on the issue. It runs on your Claude plan, and only while your
-machine is on.
+Until the listener is enabled, start tickets yourself with `/factory:run <id>`
+in Claude Code.
 
 ## The workpiece: Paper Tracker
 
@@ -670,6 +667,8 @@ need.
 | Builders stop for permission prompts | Add the commands they run to `permissions.allow` in `.claude/settings.json`. `/factory:init` adds the ones it found, but a new tool needs a new rule. |
 | Every edit fails the edit check before dependencies are installed | Make the `editChecks` command pass quietly without dependencies, for example `test ! -d node_modules \|\| npx --no-install tsc --noEmit -p .`. |
 | A builder finishes with failing checks and the line didn't stop it | Make sure the plugin is enabled in that session and you haven't kept an old copy of `builder-gate.sh` in `.claude/settings.json` (see [Moving from a copied kit](#moving-from-a-copied-kit)). |
+
+If you interrupt `factory merge` with Ctrl-C, Git leaves `MERGE_HEAD` on the main checkout and the coordinator operation stays active. Recover with `factory operation-recover` before retrying the merge.
 
 ## Repo map
 

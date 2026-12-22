@@ -160,9 +160,14 @@ function main(): number {
   const sources = readSources(readFileSync(configFile, "utf8"));
   let ledger = readLedger(root);
   let failed = false;
-  const report: Array<{ name: string; error?: string; items: PlannedItem[] }> = [];
+  const report: Array<{ name: string; error?: string; items: PlannedItem[]; command?: string; notRun?: boolean }> = [];
   const filedNow = new Map<string, string>();
   for (const source of sources) {
+    // Source commands are arbitrary shell, so a dry run names them and executes nothing.
+    if (!values.apply) {
+      report.push({ name: source.name, items: [], command: source.command, notRun: true });
+      continue;
+    }
     const input = JSON.stringify({ contractVersion: 1, tickets: ledger });
     const run = spawnSync("sh", ["-c", source.command], { cwd: root, input, encoding: "utf8", timeout: SOURCE_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
     if (run.status !== 0) {
@@ -215,6 +220,10 @@ function main(): number {
     console.log(JSON.stringify({ contractVersion: 1, data: { dryRun: !values.apply, sources: strip }, warnings: [] }));
   } else {
     for (const r of strip) {
+      if (r.notRun) {
+        console.log(`${r.name}: not run (dry run); would run: ${r.command}`);
+        continue;
+      }
       console.log(`${r.name}${r.error ? `: ERROR ${r.error}` : ""}`);
       for (const p of r.items) {
         const where = p.id ? ` ${p.id}${p.status ? ` (${p.status})` : ""}` : "";

@@ -318,7 +318,7 @@ export function recoveryRecordPayload(decision: RecoveryDecision, evidence: Reco
   return { outcome: "reconciled", recoveryAction: decision.action, recoveryReason: decision.reason, evidence, events: [], noEffect: decision.action === "cancel-no-effect" };
 }
 
-const CHECKPOINT_PREFIXES = ["factory/history/v1/", "factory/tickets/", "factory/specs/", "factory/runs/"];
+const CHECKPOINT_PREFIXES = ["factory/history/v1/", "factory/tickets/", "factory/specs/", "factory/runs/", ".factory-handover/"];
 const CHECKPOINT_FILES = new Set(["factory/kaizen.md"]);
 
 /** Validate a checkpoint's exact staged/unstaged/untracked scope before commit. */
