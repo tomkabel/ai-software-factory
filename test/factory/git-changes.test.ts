@@ -287,3 +287,50 @@ test("400 changed lines are allowed and 401 changed lines escalate", (context) =
   assert.equal(overLimitResult.diffLines, 401);
   assert.ok(overLimitResult.reasons.some((reason) => reason === "diff is 401 lines (limit 400)"));
 });
+
+const lines = (count: number, tag = "line") => `${Array.from({ length: count }, (_, index) => `${tag} ${index}`).join("\n")}\n`;
+
+test("maxTestDiffLines caps test and non-test files separately and names the crossed cap", (context) => {
+  const repo = new DiffRepo();
+  context.after(() => repo.dispose());
+  repo.candidate();
+  repo.write("src/a.ts", lines(3, "source"));
+  for (const [index, path] of ["a.test.ts", "src/b.spec.ts", "src/c.selftest.ts", "src/d.selftest.tsx", "e2e/helper.txt"].entries()) {
+    repo.write(path, lines(2, `test ${index}`));
+  }
+  repo.commit("source and tests");
+  const inspect = (overrides: Partial<Policy>) => {
+    const result = inspectChanges(repo.root, "main", "candidate", testPolicy(overrides));
+    assert.equal(result.ok, true);
+    return result.reasons;
+  };
+  assert.deepEqual(inspect({ maxDiffLines: 3, maxTestDiffLines: 10 }), []);
+  assert.deepEqual(inspect({ maxDiffLines: 2, maxTestDiffLines: 10 }), ["non-test diff is 3 lines (maxDiffLines limit 2)"]);
+  assert.deepEqual(inspect({ maxDiffLines: 3, maxTestDiffLines: 9 }), ["test diff is 10 lines (maxTestDiffLines limit 9)"]);
+  assert.deepEqual(inspect({ maxDiffLines: 2, maxTestDiffLines: 9 }).length, 2);
+  assert.deepEqual(inspect({ maxDiffLines: 12 }), ["diff is 13 lines (limit 12)"]);
+});
+
+test("a rename counts as test lines only when both paths are tests", (context) => {
+  const repo = new DiffRepo();
+  context.after(() => repo.dispose());
+  repo.write("src/out.ts", lines(20, "out"));
+  repo.write("src/in.test.ts", lines(20, "in"));
+  repo.write("e2e/stay.ts", lines(20, "stay"));
+  repo.commit("files to rename");
+  repo.candidate();
+  repo.git("mv", "src/out.ts", "src/out.test.ts");
+  repo.git("mv", "src/in.test.ts", "src/in.ts");
+  repo.git("mv", "e2e/stay.ts", "e2e/moved.ts");
+  for (const [path, tag] of [["src/out.test.ts", "out"], ["src/in.ts", "in"], ["e2e/moved.ts", "stay"]] as const) {
+    repo.write(path, `${lines(20, tag)}extra\n`);
+  }
+  repo.commit("rename");
+
+  const result = inspectChanges(repo.root, "main", "candidate", testPolicy({ maxDiffLines: 1, maxTestDiffLines: 0 }));
+  expectEscalation(result);
+  assert.deepEqual(result.reasons, [
+    "non-test diff is 2 lines (maxDiffLines limit 1)",
+    "test diff is 1 lines (maxTestDiffLines limit 0)",
+  ]);
+});

@@ -92,6 +92,7 @@ test("policy validation rejects malformed fields and accepts only ignored coordi
     [{ editChecks: { "*.ts": 7 } }, /editChecks/],
     [{ editChecks: null }, /editChecks/],
     [{ maxParallel: 0 }, /maxParallel/], [{ maxRounds: 1.5 }, /maxRounds/], [{ maxDiffLines: "400" }, /maxDiffLines/],
+    [{ maxTestDiffLines: 0 }, /maxTestDiffLines/], [{ maxTestDiffLines: null }, /maxTestDiffLines/],
     [{ alwaysEscalate: ["../elsewhere"] }, /alwaysEscalate/],
     [{ migrations: { path: "migrations/", destructive: "[" } }, /regular expression/],
     [{ models: { builder: "opus" } }, /must match the installed agent/],
@@ -121,6 +122,11 @@ test("policy validation rejects malformed fields and accepts only ignored coordi
   }
   repo.write(path, JSON.stringify(JSON.parse(baseline)));
   assert.equal(config(repo).policyDigest, pinned.policyDigest);
+  assert.ok(!Object.hasOwn(pinned.policy, "maxTestDiffLines"));
+  editPolicy(repo, { maxTestDiffLines: 900 });
+  assert.equal(config(repo).policy.maxTestDiffLines, 900);
+  assert.notEqual(config(repo).policyDigest, pinned.policyDigest);
+  repo.write(path, baseline);
 
   const local = "factory/config.local.json";
   repo.write(local, '{"commands":{"check":"false"}}');
