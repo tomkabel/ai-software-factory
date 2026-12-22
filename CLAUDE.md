@@ -89,5 +89,5 @@ e2e tests that open the reader must answer arXiv requests with `page.route` (see
 - Builders work in git worktrees under `.claude/worktrees/` and never touch the main checkout.
 - Writes need one registered coordinator checkout (`factory coordinator-register`, stored under the Git common directory). Without registration, writes fail closed.
 - Merges serialize through the coordinator. `factory merge` recomputes policy against the default branch right before merging.
-- `factory/config.json` sets `maxRounds`, `maxDiffLines` and `alwaysEscalate` (`.claude/`, `plugins/`, `factory/`, `package.json`, lockfile always go to a human). Changing thresholds or station model tiers requires updating `docs/decisions/`; `test/decision-coverage.test.ts` enforces the match.
+- `factory/config.json` sets `maxRounds`, `maxDiffLines` (optionally `maxTestDiffLines` for a separate test-file cap) and `alwaysEscalate` (`.claude/`, `plugins/`, `factory/`, `package.json`, lockfile always go to a human). Changing thresholds or station model tiers requires updating `docs/decisions/`; `test/decision-coverage.test.ts` enforces the match.
 - CLI exit codes: 2 usage, 1 operational failure, 3 conflict, 4 failed checks, 130 cancelled. Read commands accept `--json` (contract version 1). `--dry-run` writes nothing.

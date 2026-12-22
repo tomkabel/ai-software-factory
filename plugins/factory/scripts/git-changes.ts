@@ -279,6 +279,17 @@ function isMigration(path: string, migrations: NonNullable<Policy["migrations"]>
   return path.startsWith(migrations.path);
 }
 
+const testGlobs = ["**/*.selftest.ts", "**/*.selftest.tsx", "**/*.spec.ts", "**/*.test.ts", "e2e/**"];
+
+function isTestPath(path: string): boolean {
+  return testGlobs.some((glob) => globRegExp(glob).test(path));
+}
+
+// A rename or copy counts as test only if both ends are tests, so source lines cannot move into the test count.
+function isTestFile(file: InspectedChangeFile): boolean {
+  return isTestPath(file.path) && (file.previousPath === undefined || isTestPath(file.previousPath));
+}
+
 function fileBody(root: string, commit: string, path: string): Buffer {
   return git(root, ["cat-file", "blob", `${commit}:${path}`]);
 }
@@ -286,6 +297,10 @@ function fileBody(root: string, commit: string, path: string): Buffer {
 function validatePolicy(policy: Policy): void {
   if (!policy || !Number.isSafeInteger(policy.maxDiffLines) || policy.maxDiffLines < 0) {
     fail("INVALID_POLICY", "maxDiffLines must be a non-negative safe integer");
+  }
+  if (policy.maxTestDiffLines !== undefined &&
+    (!Number.isSafeInteger(policy.maxTestDiffLines) || policy.maxTestDiffLines < 0)) {
+    fail("INVALID_POLICY", "maxTestDiffLines must be a non-negative safe integer");
   }
   if (!Array.isArray(policy.alwaysEscalate) || policy.alwaysEscalate.some((path) => typeof path !== "string" || path.length === 0)) {
     fail("INVALID_POLICY", "alwaysEscalate must contain repository paths");
@@ -363,6 +378,7 @@ export function inspectChanges(root: string, base: string, branch: string, polic
     const files = matchNumstat(names, stats);
     const reasons: string[] = [];
     let total = 0;
+    let testTotal = 0;
     let unknownLines = false;
     for (const file of files) {
       if (file.binary) {
@@ -371,11 +387,21 @@ export function inspectChanges(root: string, base: string, branch: string, polic
         continue;
       }
       total += file.added! + file.deleted!;
+      if (isTestFile(file)) testTotal += file.added! + file.deleted!;
       if (!Number.isSafeInteger(total)) fail("INDETERMINATE", "Git diff line count exceeds the safe integer range");
     }
     const diffLines = unknownLines ? null : total;
-    if (diffLines !== null && diffLines > policy.maxDiffLines) {
-      reasons.push(`diff is ${diffLines} lines (limit ${policy.maxDiffLines})`);
+    if (diffLines !== null) {
+      const testLimit = policy.maxTestDiffLines;
+      if (testLimit === undefined) {
+        if (diffLines > policy.maxDiffLines) reasons.push(`diff is ${diffLines} lines (limit ${policy.maxDiffLines})`);
+      } else {
+        const sourceLines = diffLines - testTotal;
+        if (sourceLines > policy.maxDiffLines) {
+          reasons.push(`non-test diff is ${sourceLines} lines (maxDiffLines limit ${policy.maxDiffLines})`);
+        }
+        if (testTotal > testLimit) reasons.push(`test diff is ${testTotal} lines (maxTestDiffLines limit ${testLimit})`);
+      }
     }
     inspectFilePolicy(root, branchCommit, policy, files, reasons);
     return { ok: true, files, diffLines, mustEscalate: reasons.length > 0, reasons };

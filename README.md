@@ -222,7 +222,7 @@ is cheaper and earlier than the one after it.
 | Edit check | After every `Write` or `Edit` by any agent | Whatever the `editChecks` in `factory/config.json` catch. Here: type errors in `.ts` files and syntax errors in `.js` files. Exit code 2 sends the error straight back to the agent that made the edit. | [`check-edit.sh`](plugins/factory/hooks/check-edit.sh) |
 | Stop cord | When a builder tries to finish | Uncommitted work, or the `check` command failing. The hook blocks the builder up to 3 times, then lets it stop with a failing report so the line escalates instead of looping. | [`builder-gate.sh`](plugins/factory/hooks/builder-gate.sh) |
 | Inspection | After every build | Criteria without real evidence, broken layout, removed features, weakened tests, unrelated changes | [`evaluator.md`](plugins/factory/agents/evaluator.md) |
-| Hard rules | Before approval | Changes to `alwaysEscalate` paths, deleted files, diffs over `maxDiffLines`, edited migrations, new migrations matching the destructive pattern (here `DROP`, `RENAME` or `DELETE`) | `escalationCheck` in [`cli.ts`](plugins/factory/scripts/cli.ts) |
+| Hard rules | Before approval | Changes to `alwaysEscalate` paths, deleted files, diffs over `maxDiffLines` (or `maxTestDiffLines`), edited migrations, new migrations matching the destructive pattern (here `DROP`, `RENAME` or `DELETE`) | `escalationCheck` in [`cli.ts`](plugins/factory/scripts/cli.ts) |
 | Judgment | Before approval | Scope creep, data or security risk | [`approver.md`](plugins/factory/agents/approver.md) |
 | Merge queue | At merge | Two good branches that break each other | `merge` in [`cli.ts`](plugins/factory/scripts/cli.ts) |
 
@@ -587,7 +587,8 @@ Linked worktrees use the primary checkout's policy; see [the CLI contract](plugi
 | `migrations.path` | `migrations/` | Where schema migrations live. Leave out `migrations` if your project has none. |
 | `migrations.destructive` | `\b(DROP\|RENAME\|DELETE)\b` | A regular expression. A new migration that matches it goes to a person. |
 | `alwaysEscalate` | `.claude/`, `.claude-plugin/`, `plugins/`, `factory/`, `package.json`, `package-lock.json` | Exact paths, `dir/` prefixes or globs (`*`, `?`, `**/`, `**`; anchored to the repo-relative path) that always go to a person |
-| `maxDiffLines` | `400` | Diffs larger than this go to a person |
+| `maxDiffLines` | `400` | Diffs larger than this go to a person. With `maxTestDiffLines` set, counts non-test files only |
+| `maxTestDiffLines` | not set | Optional separate cap for test files (`*.test.ts`, `*.spec.ts`, `*.selftest.ts(x)`, `e2e/`). A rename or copy counts as test only if both paths are tests |
 
 For comparison, a small Python project with a `Makefile`, Alembic
 migrations and no UI might end up with this. Alembic files also hold the

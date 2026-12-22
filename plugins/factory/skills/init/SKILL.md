@@ -98,6 +98,8 @@ config.
   destructive SQL escalate. Otherwise leave the key out and add the schema
   paths to `alwaysEscalate`.
 - **maxDiffLines**: keep 400 unless the user says otherwise.
+- **maxTestDiffLines**: leave the key out unless the user wants test files
+  capped separately; then `maxDiffLines` counts only non-test files.
 
 ## 4. Show the plan, then write it
 
