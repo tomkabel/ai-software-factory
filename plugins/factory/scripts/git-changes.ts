@@ -264,15 +264,18 @@ function globRegExp(glob: string): RegExp {
       source += char.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
     }
   }
-  cached = new RegExp(`^${source}$`, "s");
+  cached = new RegExp(`^${source}$`, "si");
   globCache.set(glob, cached);
   return cached;
 }
 
 function protectedHit(path: string, protectedPath: string): boolean {
+  // Case-insensitive: on a case-insensitive filesystem a case variant names the same file.
   if (/[*?]/.test(protectedPath)) return globRegExp(protectedPath).test(path);
-  if (protectedPath.endsWith("/")) return path.startsWith(protectedPath);
-  return path === protectedPath;
+  const candidate = path.toLowerCase();
+  const target = protectedPath.toLowerCase();
+  if (target.endsWith("/")) return candidate.startsWith(target);
+  return candidate === target;
 }
 
 function isMigration(path: string, migrations: NonNullable<Policy["migrations"]>): boolean {
@@ -324,11 +327,13 @@ function inspectFilePolicy(root: string, branchCommit: string, policy: Policy, f
     }
 
     if (!migrations || !destructive) continue;
-    const existingMigration = (file.status !== "C" && file.previousPath !== undefined && isMigration(file.previousPath, migrations)) ||
-      (isMigration(file.path, migrations) && !["A", "C"].includes(file.status));
+    // Rename and copy statuses carry a similarity score (C075), so classify by the letter.
+    const letter = file.status[0]!;
+    const existingMigration = (letter !== "C" && file.previousPath !== undefined && isMigration(file.previousPath, migrations)) ||
+      (isMigration(file.path, migrations) && !["A", "C"].includes(letter));
     if (existingMigration) addReason(`edits existing migration ${file.previousPath ?? file.path}`);
 
-    const isNewMigration = isMigration(file.path, migrations) && ["A", "C"].includes(file.status);
+    const isNewMigration = isMigration(file.path, migrations) && ["A", "C"].includes(letter);
     if (!isNewMigration) continue;
     if (file.binary) {
       addReason(`cannot inspect binary migration body ${file.path}`);

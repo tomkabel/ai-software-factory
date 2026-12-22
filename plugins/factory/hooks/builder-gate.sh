@@ -13,9 +13,14 @@ cwd=$(jq -r '.cwd // empty' <<<"$input") || exit 2
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [[ -n "$cwd" ]]; then cd "$cwd" || exit 2; fi
 
-# The builder ends its report with "WORKTREE: <path>". Fall back to cwd.
-worktree=$(grep -m1 -oE '^WORKTREE: .+' <<<"$message" | sed 's/^WORKTREE: //')
-[[ -z "$worktree" ]] && worktree=$PWD
+# The builder ends its report with "WORKTREE: <path>". Fall back to cwd. A reported
+# path is accepted only when it is the session cwd or a worktree git lists for this repo.
+reported=$(grep -m1 -oE '^WORKTREE: .+' <<<"$message" | sed 's/^WORKTREE: //')
+worktree=$PWD
+if [[ -n "$reported" && "$reported" != "$PWD" ]]; then
+  git -C "$PWD" worktree list --porcelain | grep -Fxq "worktree $reported" || exit 2
+  worktree=$reported
+fi
 
 if ! resolved=$("$here/../bin/factory" config --root="$worktree" --json); then
   jq -n '{decision: "block", reason: "Cannot verify the coordinator policy or worktree. Resolve the factory error before finishing."}'

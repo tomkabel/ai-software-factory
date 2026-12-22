@@ -17,7 +17,8 @@ function replaceField(raw: string, key: string, value: string): string {
 
 function reconcileFixture(repo: FactoryRepo, paths: string[]): void {
   repo.git("add", "--", ...paths);
-  repo.git("commit", "-qm", "install projection fixture");
+  // Restoring the committed bytes leaves nothing staged, and git refuses an empty commit.
+  if (repo.git("status", "--porcelain", "--", ...paths) !== "") repo.git("commit", "-qm", "install projection fixture");
   const result = repo.cli(["coordinator-register", "--re-register", "--reconciled-head", repo.git("rev-parse", "HEAD")]);
   assert.equal(result.status, 0, result.stderr);
 }
@@ -30,12 +31,12 @@ test("all twelve existing tickets round trip through a status edit without other
   reconcileFixture(repo, ["factory/tickets"]);
   for (const id of ids) {
     const raw = readTicket(repo, id);
-    const [, originalStatus] = raw.match(/^status: (\S+)$/m)!;
     const changed = repo.cli(["set", id, "specced"]);
     assert.equal(changed.status, 0, changed.stderr);
     assert.deepEqual(readFileSync(join(repo.root, ticketPath(id))), Buffer.from(replaceField(raw, "status", "specced")));
-    const restored = repo.cli(["set", id, originalStatus]);
-    assert.equal(restored.status, 0, restored.stderr);
+    // Restore the original bytes directly: "set" cannot move a ticket to merged.
+    repo.write(ticketPath(id), raw);
+    reconcileFixture(repo, ["factory/tickets"]);
     assert.deepEqual(readFileSync(join(repo.root, ticketPath(id))), Buffer.from(raw));
   }
 });

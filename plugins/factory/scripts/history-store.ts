@@ -40,9 +40,10 @@ function syncDirectory(path: string): void {
 
 function publishNoReplace(path: string, contents: string): void {
   const directory = dirname(path);
-  // Keep unfinished bytes outside the visible stream so lock-free readers can
-  // continue reading the previous fixed prefix during publication.
-  const temporary = join(directory, `.${randomUUID()}.tmp`);
+  // Keep unfinished bytes out of the history stream: readHistory rejects any
+  // entry in it that is not a sequence record, so the temporary file lives in
+  // the parent directory. Rename stays on one filesystem.
+  const temporary = join(dirname(directory), `.${randomUUID()}.tmp`);
   try {
     writeFileSync(temporary, contents, { flag: "wx", mode: 0o600, flush: true });
     const fd = openSync(temporary, "r");
@@ -139,7 +140,10 @@ export function appendUnderWriterLock(
       const prior = history.find((record) => record.kind === "complete" && record.operationId === request.operationId);
       if (prior) {
         if (canonical(prior.payload) !== canonical(payload) && canonical(prior.payload) !== canonical(request.payload)) throw new HistoryStoreError(`operation ${request.operationId} already has a different completion`);
-        result = { record: prior, operationRecords: operationRecords(history, request.operationId), idempotent: true };
+        if (projections.length && !Array.isArray(prior.payload.projectionInputs)) {
+          throw new HistoryStoreError(`operation ${request.operationId} was completed without projection inputs; cannot materialize them on retry`);
+        }
+        result ={ record: prior, operationRecords: operationRecords(history, request.operationId), idempotent: true };
         for (const projection of projections.length ? projections : projectionsFromPayload(prior.payload)) materializeProjectionUnlocked(root, projection);
         return result;
       }
@@ -314,11 +318,11 @@ export function recoveryRecordPayload(decision: RecoveryDecision, evidence: Reco
   return { outcome: "reconciled", recoveryAction: decision.action, recoveryReason: decision.reason, evidence, events: [], noEffect: decision.action === "cancel-no-effect" };
 }
 
-const CHECKPOINT_PREFIXES = ["factory/history/v1/", "factory/tickets/", "factory/specs/", "factory/runs/"];
+const CHECKPOINT_PREFIXES = ["factory/history/v1/", "factory/tickets/", "factory/specs/", "factory/runs/", ".factory-handover/"];
 const CHECKPOINT_FILES = new Set(["factory/kaizen.md"]);
 
 /** Validate a checkpoint's exact staged/unstaged/untracked scope before commit. */
-export function validateCheckpointScope(root: string, validatedPaths: readonly string[] = []): string[] {
+export function validateCheckpointScope(root: string): string[] {
   const run = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]) {
     const gitPath = run("rev-parse", "--git-path", marker).trim();
@@ -330,8 +334,6 @@ export function validateCheckpointScope(root: string, validatedPaths: readonly s
     .split("\0").filter((entry) => entry.startsWith("!! ")).map((entry) => entry.slice(3)).filter(Boolean);
   const untracked = run("ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
   const paths = [...new Set([...staged, ...unstaged, ...untracked, ...ignoredFactory])].sort();
-  // `validatedPaths` is retained for API compatibility, but never grants scope:
-  // every observed path must independently satisfy the allowlist below.
   const outside = paths.filter((path) => !CHECKPOINT_FILES.has(path) && !CHECKPOINT_PREFIXES.some((prefix) => path.startsWith(prefix)));
   if (outside.length) throw new HistoryStoreError(`checkpoint contains paths outside the allowlist: ${outside.join(", ")}`);
   if (paths.some((path) => /(?:\.lock|\.tmp)$/.test(path) || path.endsWith("/config.local.json"))) {

@@ -24,7 +24,8 @@ person's own.
 Every Critical, High and Medium finding gets an answer. No answer is the developer's to pick from a list.
 
 1. **Critical and High: fix.** Fix every place the card's **Class** line names, not only the cited line, with a test
-   that fails without the fix.
+   that fails without the fix. If a Critical or High fix cannot pass its test, stop and hand the finding to a human,
+   leaving its thread open with the reason.
 2. **Medium: decide each one yourself**, yes or no, with one sentence of reason. Yes when the fix is small and inside
    this change. No when the fix belongs to another change (say which, and file an issue when it is real work), when
    the finding is `pre-existing`, or when a named decision or the PR's stated intent accepts it.

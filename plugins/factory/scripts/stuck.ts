@@ -81,7 +81,7 @@ export function rejectReason(comments: PullRequestComment[] = []): string | unde
   for (const comment of ordered) {
     for (const line of comment.body.split(/\r?\n/)) {
       const match = line.match(/^\s*reject\s*:\s*(.+?)\s*$/i);
-      if (match) reason = oneLine(match[1]!, 500);
+      if (match && match[1]!.trim()) reason = oneLine(match[1]!, 500);
     }
   }
   return reason;

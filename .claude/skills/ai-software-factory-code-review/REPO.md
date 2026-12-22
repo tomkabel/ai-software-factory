@@ -123,9 +123,11 @@ Run by the review: None. Every check runs on the pull request. On this host wrap
 ## Entry points
 
 - **A `factory` command**: `plugins/factory/bin/factory`, then the `switch (command)` dispatch in
-  `plugins/factory/scripts/cli.ts` (`config`, `coordinator-*`, `operation-*`, `preflight`, `board`, `next`, `show`,
-  `spec-accept`, `kaizen-add`, `set`, `add`, `log`, `human-approve`, `escalation-check`, `merge`, `commit-ledger`,
-  `report`, `migrate-ledger`).
+  `plugins/factory/scripts/cli.ts` (`config`, `coordinator-status`, `coordinator-register`, `coordinator-release`,
+  `coordinator-accept`, `operation-*`, `preflight`, `board`, `next`, `show`, `spec-accept`, `kaizen-add`, `set`, `add`,
+  `log`, `human-approve`, `escalation-check`, `merge`, `commit-ledger`, `report`, `migrate-ledger`).
+- **Separate factory entry points**: `plugins/factory/bin/factory` routes `pr-sync` to `plugins/factory/scripts/pr-sync.ts`
+  (ADR 007) and `intake` to `plugins/factory/scripts/intake.ts` (ADR 008); they do not go through `cli.ts`.
 - **A factory skill**: `plugins/factory/skills/*/SKILL.md` (`/factory:run`, `approve`, `reject`, `add`, `board`,
   `init`), which shell out to `factory` and dispatch the agents in `plugins/factory/agents/`.
 - **A plugin hook**: `plugins/factory/hooks/hooks.json`, running `pin-policy.sh` (SessionStart), `check-edit.sh`
@@ -171,7 +173,8 @@ is a legacy ceiling with effective capacity one, and signed handover receipts ne
 
 - `CLAUDE.md`: stack, commands, layout, boundaries and conventions.
 - `docs/architecture.md`: state ownership, history v1 and import boundaries.
-- `docs/decisions/`: ADR 001 to 005 (rounds, diff lines, model tiers, coordinator, merge and CI).
+- `docs/decisions/`: ADR 001 to 009 (rounds, diff lines, model tiers, coordinator, merge and CI, supervised canary,
+  pull-request review gate, plan intake, review station).
 - `PLAN.md`: the remediation milestones; section 4 (Milestone 2) and section 5 (3a) state the factory invariants.
 - `audit/ai-software-factory-audit-v3.md`: probes P1 to P6, P-rename and P-status that define past defects.
 - `plugins/factory/README.md`: the plugin's commands and state layout.

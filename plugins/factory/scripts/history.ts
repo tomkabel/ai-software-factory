@@ -53,7 +53,7 @@ function utc(value: unknown, label: string, nullable = false): asserts value is 
 }
 
 const EVENT_REQUIRED: Record<DomainEventKind, string[]> = {
-  intake: ["title", "type", "priority", "source"],
+  intake: ["title", "type", "priority", "source", "initialStatus"],
   edit: ["revision", "fields"],
   transition: ["from", "to", "actor", "reason", "evidence"],
   spec: ["revision", "contentDigest"],
@@ -248,8 +248,8 @@ export function readHistory(directory: string): HistoryRecord[] {
   const unexpected = entries.filter((name) => !/^\d{8}\.json$/.test(name));
   if (unexpected.length) throw new HistoryError(`unexpected files in history stream: ${unexpected.join(", ")}`);
   const files = entries;
-  const records = files.map((name) => {
-    const expected = `${String(files.indexOf(name)).padStart(8, "0")}.json`;
+  const records = files.map((name, index) => {
+    const expected = `${String(index).padStart(8, "0")}.json`;
     if (name !== expected) throw new HistoryError(`history file gap or unexpected sequence: ${name}`);
     try { return JSON.parse(readFileSync(join(directory, name), "utf8")) as unknown; }
     catch (error) { throw new HistoryError(`${name}: invalid JSON (${(error as Error).message})`); }

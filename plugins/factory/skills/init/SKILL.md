@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Set up the factory in this repository
 
-During milestone 3a, initialization is read-only unless `$ARGUMENTS` contains
+Initialization is read-only unless `$ARGUMENTS` contains
 `--supervised-canary` (ADR 006, `docs/decisions/006-supervised-canary.md`).
 Without it, report the registered coordinator or its expected location with
 `factory coordinator-status --json`. If the CLI cannot read a pre-install
@@ -20,9 +20,11 @@ has chosen to opt in, with these changes:
 - Keep `supervisedCanary: null` in `factory/config.json`. Tell the operator to
   set `{"enabled": true, "maxBudgetUsd": <n>, "stopAt": "approved"}` by hand and
   commit it. Never set it yourself.
-- Disposable clones only: remove `origin` (`git remote remove origin`) before
-  registering. A coordinator cannot remove it later, and with no origin the
-  clone skips cross-clone authority.
+- Disposable clones only: before removing `origin` (`git remote remove origin`)
+  and registering, ask the operator to confirm explicitly that this clone is
+  disposable and that its `origin` will be removed. Stop if they do not confirm.
+  A coordinator cannot remove it later, and with no origin the clone skips
+  cross-clone authority.
 - `factory/` must be committed before registration. After the setup commit
   (step 6), run `factory coordinator-register --json` once, then `factory add`
   for the starters (step 5), then `factory preflight --json`. Registration

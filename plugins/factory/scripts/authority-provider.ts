@@ -233,8 +233,9 @@ export function readDesignatedCheckout(origin: string): DesignatedCheckout | und
 }
 
 export function readDesignatedCheckoutIdentity(identityValue: string): DesignatedCheckout | undefined {
-  const normalized = normalizeGitOrigin(`https://${identityValue}`);
-  if (normalized !== identityValue) return fail("normalized Git origin identity is malformed");
+  // The identity was normalized when it was written; compare it verbatim rather than re-parsing it as a URL.
+  if (!identityValue) return fail("normalized Git origin identity is malformed");
+  const normalized = identityValue as GitOriginIdentity;
   const { record } = authorityProviderPathsForIdentity(normalized);
   if (!existsSync(record)) return undefined;
   let value: unknown;
@@ -414,20 +415,29 @@ export function withAuthorityLock<T>(origin: string, action: (owner: AuthorityLo
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const owner = acquireLock(lock);
 
+  let result: T;
   try {
-    const result = action(owner);
+    result = action(owner);
     if (result !== null && typeof result === "object" && "then" in result) {
-      return fail(`authority lock callback must be synchronous: ${lock}`);
+      fail(`authority lock callback must be synchronous: ${lock}`);
     }
-    return result;
-  } finally {
-    if (!sameOwner(readLockOwner(lock), owner)) {
-      return fail(`authority lock ownership changed; refusing to remove it: ${lock}`);
-    }
-    try {
-      unlinkSync(lock);
-    } catch (error) {
-      return fail(`could not release authority lock at ${lock}: ${String(error)}`);
-    }
+  } catch (error) {
+    // The action's failure is the one to report; a release failure is attached to it.
+    try { releaseAuthorityLock(lock, owner); }
+    catch (releaseError) { if (error instanceof Error) error.cause ??= releaseError; }
+    throw error;
+  }
+  releaseAuthorityLock(lock, owner);
+  return result;
+}
+
+function releaseAuthorityLock(lock: string, owner: AuthorityLockOwner): void {
+  if (!sameOwner(readLockOwner(lock), owner)) {
+    fail(`authority lock ownership changed; refusing to remove it: ${lock}`);
+  }
+  try {
+    unlinkSync(lock);
+  } catch (error) {
+    fail(`could not release authority lock at ${lock}: ${String(error)}`);
   }
 }

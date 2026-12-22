@@ -18,8 +18,9 @@ function git(checkout: string, ...args: string[]): string {
       cwd: checkout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
       env: { ...gitEnv, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" },
     }).trimEnd();
-  } catch {
-    throw new FactoryError(`cannot verify the factory/ checkpoint in ${checkout}; reconcile before writing`, 3);
+  } catch (error) {
+    const stderr = String((error as { stderr?: unknown }).stderr ?? "").trim();
+    throw new FactoryError(`cannot verify the factory/ checkpoint in ${checkout}; reconcile before writing${stderr ? `: ${stderr}` : ""}`, 3);
   }
 }
 

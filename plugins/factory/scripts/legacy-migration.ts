@@ -74,15 +74,33 @@ function files(root: string, directory: string, extension: string): string[] {
     .map((entry) => join(absolute, entry.name)).sort() : [];
 }
 
+function gitPathExists(root: string, commit: string, path: string): boolean {
+  // ls-tree prints nothing for a path the commit lacks and fails only for an unusable commit; that failure must
+  // surface instead of reading as a deleted ticket.
+  return git(root, "ls-tree", "-z", "--name-only", commit, "--", path).length > 0;
+}
+
 function historyEvents(root: string, ticketPath: string, id: string, current: ReturnType<typeof parseTicket>, recordedAt: string): {
   events: DomainEvent[]; unknowns: unknown[]; intakeAt: string | null; statusAt: string | null; outcomeAt: string | null; started: boolean;
 } {
-  const lines = git(root, "log", "--follow", "--reverse", "--format=%H%x09%aI", "--", ticketPath).split("\n").filter(Boolean);
-  const rows = lines.map((line) => {
+  // --reverse would drop every commit before a rename under --follow, so the order is reversed here.
+  const lines = git(root, "log", "--follow", "--name-only", "--format=%H%x09%aI", "--", ticketPath).split("\n").filter(Boolean);
+  const entries: Array<{ commit: string; at: string; path: string }> = [];
+  for (const line of lines) {
+    if (!line.includes("\t")) {
+      const last = entries.at(-1);
+      if (!last) throw new Error(`${ticketPath}: malformed Git history`);
+      last.path = line;
+      continue;
+    }
     const [commit, at] = line.split("\t");
     if (!commit || !at || !Number.isFinite(Date.parse(at))) throw new Error(`${ticketPath}: malformed Git history`);
-    const raw = git(root, "show", `${commit}:${ticketPath}`);
-    return { commit, at: new Date(at).toISOString(), ticket: parseTicket(raw, ticketPath), raw };
+    entries.push({ commit, at: new Date(at).toISOString(), path: ticketPath });
+  }
+  const rows = entries.reverse().flatMap((entry) => {
+    if (!gitPathExists(root, entry.commit, entry.path)) return [];
+    const raw = git(root, "show", `${entry.commit}:${entry.path}`);
+    return [{ commit: entry.commit, at: entry.at, path: entry.path, ticket: parseTicket(raw, entry.path), raw }];
   });
   const events: DomainEvent[] = [];
   const unknowns: unknown[] = [];
@@ -93,10 +111,10 @@ function historyEvents(root: string, ticketPath: string, id: string, current: Re
   let started = false;
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
-    if (["building", "reviewing", "approved", "needs-human", "merged", "rejected"].includes(row.ticket.status)) started = true;
+    started = ["building", "reviewing", "approved", "needs-human", "merged", "rejected"].includes(row.ticket.status);
     if (index === 0) {
       events.push({ eventVersion: 1, kind: "intake", ticketId: id, occurredAt: row.at, recordedAt,
-        provenance: [`git:${row.commit}`, `path:${ticketPath}`],
+        provenance: [`git:${row.commit}`, `path:${row.path}`],
         data: { title: row.ticket.title, type: row.ticket.type, priority: row.ticket.priority, source: "legacy-git-history",
           initialStatus: row.ticket.status, ticketDigest: sha(Buffer.from(row.raw)) } });
     } else {
@@ -106,7 +124,7 @@ function historyEvents(root: string, ticketPath: string, id: string, current: Re
         outcomeAt = ["merged", "rejected"].includes(row.ticket.status) ? row.at : null;
         const author = git(root, "show", "-s", "--format=%an <%ae>", row.commit);
         events.push({ eventVersion: 1, kind: "transition", ticketId: id, occurredAt: row.at, recordedAt,
-          provenance: [`git:${row.commit}`, `path:${ticketPath}`],
+          provenance: [`git:${row.commit}`, `path:${row.path}`],
           data: { from: prior.ticket.status, to: row.ticket.status, actor: author || "unknown",
             reason: "status changed in legacy ticket projection; original stage evidence retained in archived run record", evidence: [`git:${row.commit}`] } });
       }
@@ -125,6 +143,15 @@ function portableOmissions(run: Record<string, unknown>): Array<{ field: string;
     return [{ field: `events[${index}].worktree`, rawPath: worktree, omitted: true as const,
       reason: "legacy absolute worktree path is host-specific and retained only in archived source evidence" }];
   });
+}
+
+function parseLegacyRun(raw: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
 }
 
 function legacyEvents(run: Record<string, unknown>, asOf: number): CensusRunEvent[] {
@@ -181,43 +208,47 @@ export function planLegacyMigration(root: string, actor: string, recordedAt = ne
     let runEvents: CensusRunEvent[] = [];
     if (existsSync(runPath)) {
       const bytes = readFileSync(runPath);
-      let run: Record<string, unknown>;
-      try { run = JSON.parse(bytes.toString("utf8")); } catch { discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "run JSON is invalid" }); continue; }
-      if (run.ticket !== item.ticket.id) discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `run ticket is ${String(run.ticket)}` });
-      if (run.outcome && run.outcome !== item.ticket.status) discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `run outcome ${String(run.outcome)} conflicts with ticket status ${item.ticket.status}` });
-      runEvents = legacyEvents(run, Date.parse(recordedAt));
-      const rawEvents = Array.isArray(run.events) ? run.events : [];
-      if (rawEvents.some((event) => !event || typeof event !== "object" || typeof (event as Record<string, unknown>).stage !== "string")) {
-        discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "run contains malformed events" });
-      }
-      legacyRuns.push({ id: item.ticket.id, sourcePath: relative(root, runPath).split("\\").join("/"), digest: sha(bytes), raw: bytes.toString("utf8"),
-        portableOmissions: portableOmissions(run), note: "archived source evidence; not an active history writer" });
-      if (item.ticket.status === "merged" && !rawEvents.some((event) => (event as Record<string, unknown>).stage === "merge" && (event as Record<string, unknown>).result === "merged")) {
-        discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "ticket is merged but raw run has no successful merge event" });
-      }
-      const final = rawEvents.at(-1) as Record<string, unknown> | undefined;
-      if (final?.stage === "needs-human" && item.ticket.status !== "needs-human") {
-        discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `last run event is needs-human but ticket status is ${item.ticket.status}` });
-      }
-      if (final?.stage === "merge" && final.result === "merged" && item.ticket.status !== "merged") {
-        discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `last run event is merged but ticket status is ${item.ticket.status}` });
-      }
-      if (typeof run.finishedAt === "string" && typeof final?.at === "string" && Date.parse(run.finishedAt) < Date.parse(final.at)) {
-        discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "run finishedAt precedes its last event" });
-      }
-      const mergeEvents = rawEvents.filter((event) => event && typeof event === "object" &&
-        (event as Record<string, unknown>).stage === "merge" && (event as Record<string, unknown>).result === "merged") as Array<Record<string, unknown>>;
-      for (const merge of mergeEvents) {
-        const short = merge.commit;
-        if (typeof short !== "string" || !/^[a-f0-9]{7,40}$/i.test(short)) {
-          discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "successful merge event has no usable Git commit reference" });
-          continue;
+      const run = parseLegacyRun(bytes.toString("utf8"));
+      if (!run) {
+        discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "run JSON is invalid" });
+      } else {
+        if (run.ticket !== item.ticket.id) discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `run ticket is ${String(run.ticket)}` });
+        if (run.outcome && run.outcome !== item.ticket.status) discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `run outcome ${String(run.outcome)} conflicts with ticket status ${item.ticket.status}` });
+        runEvents = legacyEvents(run, Date.parse(recordedAt));
+        const rawEvents = Array.isArray(run.events) ? run.events : [];
+        if (rawEvents.some((event) => !event || typeof event !== "object" || typeof (event as Record<string, unknown>).stage !== "string")) {
+          discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "run contains malformed events" });
         }
-        try {
-          const full = git(root, "rev-parse", "--verify", `${short}^{commit}`);
-          git(root, "merge-base", "--is-ancestor", full, sourceRevision);
-        } catch {
-          discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `merge commit ${short} is missing or not in source revision history` });
+        legacyRuns.push({ id: item.ticket.id, sourcePath: relative(root, runPath).split("\\").join("/"), digest: sha(bytes), raw: bytes.toString("utf8"),
+          portableOmissions: portableOmissions(run), note: "archived source evidence; not an active history writer" });
+        if (item.ticket.status === "merged" && !rawEvents.some((event) => event && typeof event === "object" &&
+          (event as Record<string, unknown>).stage === "merge" && (event as Record<string, unknown>).result === "merged")) {
+          discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "ticket is merged but raw run has no successful merge event" });
+        }
+        const final = rawEvents.at(-1) as Record<string, unknown> | undefined;
+        if (final?.stage === "needs-human" && item.ticket.status !== "needs-human") {
+          discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `last run event is needs-human but ticket status is ${item.ticket.status}` });
+        }
+        if (final?.stage === "merge" && final.result === "merged" && item.ticket.status !== "merged") {
+          discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `last run event is merged but ticket status is ${item.ticket.status}` });
+        }
+        if (typeof run.finishedAt === "string" && typeof final?.at === "string" && Date.parse(run.finishedAt) < Date.parse(final.at)) {
+          discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "run finishedAt precedes its last event" });
+        }
+        const mergeEvents = rawEvents.filter((event) => event && typeof event === "object" &&
+          (event as Record<string, unknown>).stage === "merge" && (event as Record<string, unknown>).result === "merged") as Array<Record<string, unknown>>;
+        for (const merge of mergeEvents) {
+          const short = merge.commit;
+          if (typeof short !== "string" || !/^[a-f0-9]{7,40}$/i.test(short)) {
+            discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: "successful merge event has no usable Git commit reference" });
+            continue;
+          }
+          try {
+            const full = git(root, "rev-parse", "--verify", `${short}^{commit}`);
+            git(root, "merge-base", "--is-ancestor", full, sourceRevision);
+          } catch {
+            discrepancies.push({ id: item.ticket.id, source: relative(root, runPath), issue: `merge commit ${short} is missing or not in source revision history` });
+          }
         }
       }
     } else unknowns.push({ ticketId: item.ticket.id, source: `factory/runs/${item.ticket.id}.json`,

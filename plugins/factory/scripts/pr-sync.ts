@@ -31,29 +31,41 @@ if (values.help) {
 const dryRun = values["dry-run"] ?? false;
 let ROOT = resolve(values.root ?? process.cwd());
 
-function factory(args: string[], options: { allowFail?: boolean } = {}): { status: number; stdout: string; stderr: string } {
+// Only these read commands (a subset of READS in cli.ts) get a deadline. Every other command writes the ledger
+// or holds a coordinator reservation (`merge` runs policy checks), and a timed-out write can stop partway through,
+// so those run untimed.
+const READ_COMMANDS = new Set(["config", "board", "show", "escalation-check", "coordinator-status"]);
+
+function factory(args: string[], { allowFail, untimed }: { allowFail?: boolean; untimed?: boolean } = {}):
+  { status: number; stdout: string; stderr: string } {
   const result = spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", CLI, ...args], {
     cwd: ROOT, encoding: "utf8", env: process.env,
+    timeout: !untimed && READ_COMMANDS.has(args[0]!) ? 600_000 : undefined,
   });
   if (result.error) throw result.error;
   const outcome = { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
-  if (outcome.status !== 0 && !options.allowFail) {
+  if (outcome.status !== 0 && !allowFail) {
     throw new StepError(`factory ${args[0]} failed (exit ${outcome.status}): ${outcome.stderr.trim() || outcome.stdout.trim()}`);
   }
   return outcome;
 }
 
-function factoryJson<T>(args: string[]): T {
-  const envelope = JSON.parse(factory([...args, "--json"]).stdout) as Envelope<T>;
+function factoryJson<T>(args: string[], options: { untimed?: boolean } = {}): T {
+  const envelope = JSON.parse(factory([...args, "--json"], options).stdout) as Envelope<T>;
   if (envelope.contractVersion !== 1) throw new StepError(`unexpected factory contract version ${envelope.contractVersion}`);
   return envelope.data;
 }
 
+function isTimeout(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+}
+
 function run(command: string, args: string[], input?: string): string {
   try {
-    return execFileSync(command, args, { cwd: ROOT, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } }).trimEnd();
+    return execFileSync(command, args, { cwd: ROOT, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], timeout: 120_000,
+      env:{ ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } }).trimEnd();
   } catch (error) {
+    if (isTimeout(error)) throw error;
     const err = error as { stderr?: string; stdout?: string; message: string };
     throw new StepError(`${command} ${args.slice(0, 2).join(" ")} failed: ${(err.stderr || err.stdout || err.message).trim()}`);
   }
@@ -63,16 +75,16 @@ const git = (...args: string[]) => run("git", ["-c", "core.fsmonitor=false", ...
 const gh = (...args: string[]) => run("gh", args);
 
 function succeeds(command: string, args: string[]): boolean {
-  return spawnSync(command, args, { cwd: ROOT, stdio: "ignore" }).status === 0;
+  const result = spawnSync(command, args, { cwd: ROOT, stdio: "ignore", timeout: 120_000 });
+  // A hung probe is an operational failure, not a negative answer.
+  if (isTimeout(result.error)) throw result.error;
+  return result.status === 0;
 }
 
 interface Policy { defaultBranch: string; pullRequests?: { remote: string; branchPrefix: string } }
 interface ShowData { ticket: { id: string; title: string; status: string }; markdown: string; spec: string | null;
   run: { events: RunEvent[] } | null }
 
-const config = factoryJson<{ coordinatorRoot: string; policy: Policy }>(["config"]);
-ROOT = config.coordinatorRoot;
-const policy = config.policy;
 const outcomes: Outcome[] = [];
 
 function finish(): never {
@@ -83,6 +95,20 @@ function finish(): never {
   process.exit(outcomes.some((outcome) => outcome.error) ? 1 : 0);
 }
 
+// A failed run-level read ends the run with the JSON summary (and exit 1) instead of an uncaught exception.
+function readOrFinish<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    outcomes.push({ id: "-", result: "error reading factory state", detail: describeError(error), error: true });
+    finish();
+  }
+}
+
+const config = readOrFinish(() => factoryJson<{ coordinatorRoot: string; policy: Policy }>(["config"]));
+ROOT = config.coordinatorRoot;
+const policy = config.policy;
+
 if (!policy.pullRequests) {
   outcomes.push({ id: "-", result: "pull requests are disabled (factory/config.json has no pullRequests)" });
   finish();
@@ -91,14 +117,23 @@ const { remote, branchPrefix } = policy.pullRequests!;
 const main = policy.defaultBranch;
 const tracking = `refs/remotes/${remote}/${main}`;
 
-const status = factoryJson<{ activeOperation: unknown }>(["coordinator-status"]);
+const status = readOrFinish(() => factoryJson<{ activeOperation: unknown }>(["coordinator-status"]));
 if (status.activeOperation) {
   outcomes.push({ id: "-", result: "coordinator busy with an operation; try again later", error: true });
   finish();
 }
-if (!dryRun && !succeeds("gh", ["auth", "status"])) {
-  outcomes.push({ id: "-", result: "gh is not authenticated; run gh auth login", error: true });
-  finish();
+if (!dryRun) {
+  let authenticated: boolean;
+  try {
+    authenticated = succeeds("gh", ["auth", "status"]);
+  } catch (error) {
+    outcomes.push({ id: "-", result: "error checking gh authentication", detail: describeError(error), error: true });
+    finish();
+  }
+  if (!authenticated) {
+    outcomes.push({ id: "-", result: "gh is not authenticated; run gh auth login", error: true });
+    finish();
+  }
 }
 
 function fetchDefault(): void {
@@ -118,7 +153,8 @@ function logEvent(id: string, stage: string, payload: Record<string, unknown>): 
 function closedBy(number: number): string | undefined {
   try {
     return gh("api", `repos/{owner}/{repo}/issues/${number}`, "--jq", ".closed_by.login") || undefined;
-  } catch {
+  } catch (error) {
+    if (isTimeout(error)) throw error;
     return undefined;
   }
 }
@@ -159,7 +195,7 @@ function settle(id: string, prNumber: number, url: string): void {
         addKaizen(id, decision.kaizen);
       } catch (error) {
         outcomes.push({ id, result: "rejected, but the kaizen item was not filed",
-          detail: `${(error as Error).message} (item: ${decision.kaizen})`, url, error: true });
+          detail: `${describeError(error)} (item: ${decision.kaizen})`, url, error: true });
         return;
       }
     }
@@ -204,19 +240,26 @@ function addKaizen(id: string, item: string): void {
   const begun = JSON.parse(factory(["operation-begin", "--supervisor-pid", String(process.pid), "--json"]).stdout) as
     Envelope<{ operation: { operationId: string; generation: number; expectedRevision: string } }>;
   const { operationId, generation } = begun.data.operation;
-  let revision = begun.data.operation.expectedRevision;
+  const revision = begun.data.operation.expectedRevision;
+  const finish = () => {
+    // Untimed: a deadline here could abandon the operation before operation-finish runs.
+    const current = factoryJson<{ activeOperation: { operationId: string; generation: number; expectedRevision: string } | null }>(
+      ["coordinator-status"], { untimed: true }).activeOperation;
+    if (current?.operationId === operationId) {
+      factory(["operation-finish", "--operation-id", operationId, "--generation", String(current.generation),
+        "--revision", current.expectedRevision, "--json"]);
+    }
+  };
   try {
     factory(["kaizen-add", id, "--item", item, "--operation-id", operationId, "--generation", String(generation),
       "--revision", revision, "--json"]);
-  } finally {
-    const current = factoryJson<{ activeOperation: { operationId: string; generation: number; expectedRevision: string } | null }>(
-      ["coordinator-status"]).activeOperation;
-    if (current?.operationId === operationId) {
-      revision = current.expectedRevision;
-      factory(["operation-finish", "--operation-id", operationId, "--generation", String(current.generation),
-        "--revision", revision, "--json"]);
-    }
+  } catch (error) {
+    // The kaizen-add failure is the one to report; a failed finish is attached to it.
+    try { finish(); }
+    catch (finishError) { if (error instanceof Error) error.cause ??= finishError; }
+    throw error;
   }
+  finish();
 }
 
 // ---------- opening ----------
@@ -309,7 +352,8 @@ function staleMinutes(): number {
   return value;
 }
 
-function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType<typeof planTicket> }>): void {
+function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType<typeof planTicket> }>,
+  unreadable: ReadonlySet<string>): void {
   const issues = (JSON.parse(gh("issue", "list", "--label", STUCK_LABEL, "--state", "all", "--limit", "500",
     "--json", "number,url,state,body,comments")) as Issue[])
     .map((issue) => ({ ...issue, marker: readMarker(issue.body) }))
@@ -345,7 +389,7 @@ function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType
             addKaizen(id, kaizen);
           } catch (error) {
             outcomes.push({ id, result: "rejected, but the kaizen item was not filed",
-              detail: `${(error as Error).message} (item: ${kaizen})`, url: issue.url, error: true });
+              detail: `${describeError(error)} (item: ${kaizen})`, url: issue.url, error: true });
             continue;
           }
         }
@@ -372,7 +416,8 @@ function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType
 
   // An open issue whose ticket moved on closes itself.
   for (const [id, issue] of latest) {
-    if (issue.state !== "OPEN" || stuckIds.has(id)) continue;
+    // A ticket whose run record could not be read has no known status, so its issue stays open.
+    if (issue.state !== "OPEN" || stuckIds.has(id) || unreadable.has(id)) continue;
     const status = tickets.find((ticket) => ticket.id === id)?.data.ticket.status ?? statusOf(id);
     if (dryRun) {
       outcomes.push({ id, result: `would close resolved issue #${issue.number}`, url: issue.url });
@@ -387,6 +432,12 @@ function syncStuck(tickets: Array<{ id: string; data: ShowData; plan: ReturnType
   }
 }
 
+// Includes a cause (such as a failed operation-finish after a failed kaizen-add) so neither failure is hidden.
+function describeError(error: unknown): string {
+  const failure = error as Error;
+  return failure.cause instanceof Error ? `${failure.message}; cause: ${failure.cause.message}` : failure.message;
+}
+
 function statusOf(id: string): string {
   try {
     return show(id).ticket.status;
@@ -398,10 +449,20 @@ function statusOf(id: string): string {
 // ---------- main ----------
 
 const WATCHED = new Set(["approved", "needs-human", "specced", "building", "reviewing"]);
-const board = factoryJson<Array<{ status: string; tickets: Array<{ id: string }> }>>(["board"]);
-const watched = board.filter(({ status }) => WATCHED.has(status)).flatMap(({ tickets }) => tickets).map(({ id }) => {
+const board = readOrFinish(() => factoryJson<Array<{ status: string; tickets: Array<{ id: string }> }>>(["board"]));
+const unreadable = new Set<string>();
+function loadTicket(id: string) {
   const data = show(id);
   return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
+}
+const watched = board.filter(({ status }) => WATCHED.has(status)).flatMap(({ tickets }) => tickets).flatMap(({ id }) => {
+  try {
+    return [loadTicket(id)];
+  } catch (error) {
+    outcomes.push({ id, result: "error", detail: describeError(error), error: true });
+    unreadable.add(id);
+    return [];
+  }
 });
 const plans = watched.filter(({ data }) => data.ticket.status === "approved" || data.ticket.status === "needs-human");
 
@@ -423,12 +484,19 @@ for (const { id, data, plan } of plans) {
   }
 }
 // Re-read after the PR pass: merges and rejections above change what is stuck.
-const settled = watched.map(({ id }) => {
-  const data = show(id);
-  return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
-}).filter(({ data }) => WATCHED.has(data.ticket.status));
+// A ticket that cannot be re-read is reported and kept out of the stuck-issue closure, but the others still sync.
+const settled: ReturnType<typeof loadTicket>[] = [];
+for (const { id } of watched) {
+  try {
+    const ticket = loadTicket(id);
+    if (WATCHED.has(ticket.data.ticket.status)) settled.push(ticket);
+  } catch (error) {
+    outcomes.push({ id, result: "error", detail: describeError(error), error: true });
+    unreadable.add(id);
+  }
+}
 try {
-  syncStuck(settled);
+  syncStuck(settled, unreadable);
 } catch (error) {
   outcomes.push({ id: "-", result: "error checking stuck tickets", detail: (error as Error).message, error: true });
 }

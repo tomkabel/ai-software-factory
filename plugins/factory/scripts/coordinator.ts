@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { FactoryError, gitEnv } from "./factory-error.ts";
 import { assertFactoryCheckpoint, inspectFactoryCheckpoint, publishFactoryCheckpoint } from "./authority-checkpoint.ts";
-import { normalizeGitOrigin, readDesignatedCheckout, readDesignatedCheckoutIdentity, withAuthorityLock, writeDesignatedCheckout,
+import { authorityProviderPaths, normalizeGitOrigin,readDesignatedCheckout, readDesignatedCheckoutIdentity, withAuthorityLock, writeDesignatedCheckout,
   type DesignatedCheckout, type HandoverRelease } from "./authority-provider.ts";
 import { readHistory } from "./history.ts";
 
@@ -174,6 +174,8 @@ function hashReceipt(value: HandoverBinding): string {
 function historyBinding(checkout: string): { historySequence: number | null; historyDigest: string | null; historyPreviousDigest: string | null } {
   const directory = join(checkout, "factory/history/v1");
   try {
+    // An empty stream has no tail; readHistory cannot replay it, so treat it like a missing one.
+    if (readdirSync(directory).length === 0) return { historySequence: null, historyDigest: null, historyPreviousDigest: null };
     const records = readHistory(directory);
     const tail = records.at(-1)!;
     return { historySequence: tail.sequence, historyDigest: tail.digest, historyPreviousDigest: tail.previousDigest };
@@ -339,8 +341,28 @@ function readJson<T>(path: string): T | undefined {
 function atomicWrite(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx", mode: 0o600 });
-  renameSync(temporary, path);
+  let fd: number | undefined;
+  try {
+    fd = openSync(temporary, "wx", 0o600);
+    writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(temporary, path);
+    // The rename has already replaced `path`, so a failure from here on must not read as "not written".
+    try {
+      const directoryFd = openSync(dirname(path), "r");
+      try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
+    } catch (error) {
+      throw new FactoryError(`${path} was replaced, but syncing its directory failed, so the new content is in place and not yet durable: ${(error as Error).message}`, 3);
+    }
+  } catch (error) {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch { /* Preserve the original write failure. */ }
+    }
+    rmSync(temporary, { force: true });
+    throw error;
+  }
 }
 
 function lockOwner(path: string): WriterLockOwner {
@@ -366,16 +388,26 @@ export function withWriterLock<T>(commonDir: string, action: (owner: WriterLockO
     if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new FactoryError("coordinator writer lock is busy", 3);
     throw error;
   }
+  let result: T;
   try {
     if (existsSync(paths.recoveryLock)) throw new FactoryError("coordinator recovery is in progress", 3);
-    return action(owner);
-  } finally {
-    const current = readJson<typeof owner>(paths.writerLock);
-    if (!current || current.nonce !== owner.nonce) {
-      throw new FactoryError("writer lock ownership changed while held", 3);
-    }
-    rmSync(paths.writerLock);
+    result = action(owner);
+  } catch (error) {
+    // The action's failure is the one to report; a release failure is attached to it.
+    try { releaseWriterLock(paths.writerLock, owner); }
+    catch (releaseError) { if (error instanceof Error) error.cause ??= releaseError; }
+    throw error;
   }
+  releaseWriterLock(paths.writerLock, owner);
+  return result;
+}
+
+function releaseWriterLock(path: string, owner: { nonce: string }): void {
+  const current = readJson<{ nonce: string }>(path);
+  if (!current || current.nonce !== owner.nonce) {
+    throw new FactoryError("writer lock ownership changed while held", 3);
+  }
+  rmSync(path);
 }
 
 export function readRegistration(commonDir: string): CoordinatorRegistration | undefined {
@@ -425,15 +457,22 @@ export function registerCoordinator(commonDir: string, checkout: string, expecte
       instanceId: existing?.instanceId ?? randomUUID(),
     };
     const previousRegistration = existing;
-    atomicWrite(paths.registration, registration);
     try {
+      atomicWrite(paths.registration, registration);
       if (originUrlValue) writeDesignatedCheckout(originUrlValue, {
         commonDir: paths.commonDir, checkout: canonicalCheckout, branch: expectedBranch, generation: registration.generation,
       });
       publishFactoryCheckpoint(paths.stateDir, canonicalCheckout);
     } catch (error) {
-      if (previousRegistration) atomicWrite(paths.registration, previousRegistration);
-      else rmSync(paths.registration, { force: true });
+      try {
+        if (originUrlValue) {
+          if (authority) writeDesignatedCheckout(originUrlValue, authority);
+          else rmSync(authorityProviderPaths(originUrlValue).record, { force: true });
+        }
+      } finally {
+        if (previousRegistration) atomicWrite(paths.registration, previousRegistration);
+        else rmSync(paths.registration, { force: true });
+      }
       throw error;
     }
     return registration;
@@ -535,11 +574,19 @@ export function releaseCoordinatorHandover(commonDir: string, checkout: string, 
         throw new FactoryError("committed handover record is not a single child of the checkpoint head", 3);
       }
       const receipt: HandoverRelease = { ...record, releaseCommit, releaseRecordPath };
-      writeDesignatedCheckout(originValue, {
-        commonDir: paths.commonDir, checkout: source.checkout, branch: expectedBranch,
-        generation: authority.generation, pendingHandover: receipt,
-      });
-      publishFactoryCheckpoint(paths.stateDir, source.checkout);
+      try {
+        writeDesignatedCheckout(originValue, {
+          commonDir: paths.commonDir, checkout: source.checkout, branch: expectedBranch,
+          generation: authority.generation, pendingHandover: receipt,
+        });
+        publishFactoryCheckpoint(paths.stateDir, source.checkout);
+      } catch (error) {
+        // The release commit already exists on the source branch. Name it so an operator can recover it.
+        const failure = new FactoryError(`handover release commit ${releaseCommit} (${releaseRecordPath}) was created, but publishing the authority pointer or checkpoint failed; recover from that commit: ${error instanceof Error ? error.message : String(error)}`,
+          error instanceof FactoryError ? error.code : 1);
+        failure.cause = error;
+        throw failure;
+      }
       return receipt;
     });
   });
@@ -675,7 +722,8 @@ export function validateCoordinator(commonDir: string, checkout: string, expecte
     if (error instanceof FactoryError && /coordinator revision changed/.test(error.message)) throw error;
     if (error instanceof FactoryError && /conflicting repository identity/.test(error.message)) throw error;
     if (error instanceof FactoryError && /authority was released|not the designated authority|authority is designated|repository origin (?:was removed|changed)/.test(error.message)) throw error;
-    throw new FactoryError("registered coordinator moved, changed branch, or left Git's worktree list; explicit idle re-registration required", 3);
+    if (error instanceof FactoryError && !/^expected branch |does not belong to this Git common directory|worktree list|is not canonical|writes must run there|^registered coordinator is on /.test(error.message)) throw error;
+    throw new FactoryError(`registered coordinator moved, changed branch, or left Git's worktree list; explicit idle re-registration required (${(error as Error).message})`, 3);
   }
   return registration;
 }

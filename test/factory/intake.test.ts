@@ -49,7 +49,9 @@ test("intake end to end: dry run writes nothing, apply files once, a second appl
 
     const dry = repo.cli(["intake", "--json"]);
     assert.equal(dry.status, 0, dry.stderr);
-    assert.deepEqual(JSON.parse(dry.stdout).data.sources[0].items.map((p: { action: string }) => p.action), ["linked", "new", "new"]);
+    const drySource = JSON.parse(dry.stdout).data.sources[0];
+    assert.equal(drySource.notRun, true, "dry run must not execute source commands");
+    assert.deepEqual(drySource.items, []);
     assert.equal(readLedger(repo.root).length, 3, "dry run must not file tickets");
 
     const applied = repo.cli(["intake", "--apply", "--json"]);
