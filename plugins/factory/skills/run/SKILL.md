@@ -61,6 +61,10 @@ The CLI, station checks and hooks must use that digest. For a live run require
 loading the factory plugin. Do not run the legacy line unattended.
 If configuration is missing, tell the user to run `/factory:init` and stop.
 
+Load the `factory:be-ambitious` skill before the first station. Run unattended in its execute
+mode: never stop to ask, and keep every rule of this skill. Pass each station the full spec,
+acceptance tests included.
+
 The stations are this plugin's subagents: `factory:spec-writer`,
 `factory:builder`, `factory:evaluator` and `factory:approver`.
 
