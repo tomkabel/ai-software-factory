@@ -46,7 +46,7 @@ You run unattended inside a factory, in execute mode. Never stop to ask; where t
 says to ask, record it where this station records open questions. This station's rules and
 output format win over the skill: better evidence, not more scope or extra artifacts.
 
-- Put the spec's acceptance tests into the repository first and run them. Each must fail for
+- Put the acceptance tests given with the spec into the repository first and run them. Each must fail for
   the stated reason before you change the code, and pass unchanged afterwards.
 - A test that is wrong (it cannot run, or contradicts the ticket) is fixed only in that
   respect; say so in NOTES with the reason. Never weaken an assertion to make it pass.

@@ -43,7 +43,7 @@ You run unattended inside a factory, in execute mode. Never stop to ask; where t
 says to ask, record it where this station records open questions. This station's rules and
 output format win over the skill: better evidence, not more scope or extra artifacts.
 
-- Run the spec's acceptance tests and check that the builder did not weaken them.
+- Run the acceptance tests given with the spec and check that the builder did not weaken them.
 - Then try to disprove the work: for each criterion, probe one case the builder's tests do
   not cover (a failure path, another item of a plural requirement, behaviour that existed
   before). Use a scratch copy outside the checkouts for any probe file.

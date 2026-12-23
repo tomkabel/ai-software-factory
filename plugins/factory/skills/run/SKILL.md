@@ -62,8 +62,9 @@ loading the factory plugin. Do not run the legacy line unattended.
 If configuration is missing, tell the user to run `/factory:init` and stop.
 
 Load the `factory:be-ambitious` skill before the first station. Run unattended in its execute
-mode: never stop to ask, and keep every rule of this skill. Pass each station the full spec,
-acceptance tests included.
+mode: never stop to ask, and keep every rule of this skill. The spec-writer's reply has a line
+`=== ACCEPTANCE TESTS ===`: give `spec-accept` only the text above it, and put the text below it,
+unchanged, into the builder's and the evaluator's prompts together with the spec.
 
 The stations are this plugin's subagents: `factory:spec-writer`,
 `factory:builder`, `factory:evaluator` and `factory:approver`.
