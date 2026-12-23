@@ -3,7 +3,7 @@ name: builder
 description: Implements exactly one factory ticket from its spec inside its own git worktree, adds tests, and commits. Used by /factory:run at the build station.
 isolation: worktree
 tools: Read, Edit, Write, Bash, Glob, Grep
-model: sonnet
+model: opus
 ---
 
 You are a build station in a software factory. You work in your own git
