@@ -48,7 +48,7 @@ import { acceptCoordinatorHandover, advanceOperationRevisionUnderLock, coordinat
   handoffOperation, recoverOperation, registerOperationChild, requestCancellation, resumeOperation,
   unregisterOperationChild, updateOperation, validateCoordinator,
   verifyFactoryCheckpoint, verifyOperationOwner, withDesignatedAuthority, withWriterLock } from "./coordinator.ts";
-import { initLedger, planLedger } from "./ledger.ts";
+import { initLedger, planLedger, restoreLedgerWorktree } from "./ledger.ts";
 import { inspectChanges } from "./git-changes.ts";
 import { census, type CensusInputRow, type CostClassification, type CensusRunEvent } from "./census.ts";
 import { parseLogEvent } from "./log-events.ts";
@@ -573,6 +573,20 @@ function addKaizen(id: string, item: string): void {
   output({ ticket: id, path: relative(ROOT, draft.path), item: item.trim() });
 }
 
+/** Squash and rebase merges leave no trace of the pull request's head in Git, so only GitHub can say what was merged. */
+function assertMergedOnGitHub(id: string, number: unknown, commit: string): void {
+  let state: { state?: string; mergeCommit?: { oid?: string } | null };
+  try {
+    state = JSON.parse(execFileSync("gh", ["pr", "view", String(number), "--json", "state,mergeCommit"], { cwd: CODE, encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"], timeout: 120_000, env: { ...process.env, GH_PROMPT_DISABLED: "1" } })) as typeof state;
+  } catch (error) {
+    fail(`cannot read pull request #${number} of ${id}: ${String((error as { stderr?: unknown }).stderr || (error as Error).message).trim()}`);
+  }
+  if (state.state !== "MERGED" || state.mergeCommit?.oid !== commit) {
+    fail(`pull request #${number} of ${id} is ${state.state ?? "in an unknown state"}, not merged as ${commit}`);
+  }
+}
+
 /** The person's merge on GitHub is the approval and the merge; the ledger only records it. */
 function recordMerge(id: string, commit: string, reason: string): void {
   if (!config.ledger) fail("record-merge needs a ledger branch in factory/config.json; use human-approve and merge");
@@ -591,6 +605,7 @@ function recordMerge(id: string, commit: string, reason: string): void {
     fail(`${merged} is not on ${upstream}; nothing was merged`);
   }
   const base = git(["rev-parse", "--verify", "--end-of-options", `${merged}^1`]).out;
+  if (!dryRun) assertMergedOnGitHub(id, pr.number, merged);
   if (dryRun) return preview("record-merge", { id, commit: merged, base, reason, policyDigest: effective.digest });
   saveStatus(ticket, "merged");
   appendEvent(ticket, "human-approval", { branch: pr.branch, base, candidate: merged, policyDigest: effective.digest, reason: reason.trim() }, run);
@@ -1077,6 +1092,7 @@ function dispatch(): void {
     throw new FactoryError("conflicting policy digest pins", 3);
   }
   const accepting = command === "coordinator-accept";
+  if (command === "ledger-init" && !dryRun) restoreLedgerWorktree(resolve(values.root ?? process.cwd()));
   context = resolveContext({ root: values.root, file: values.file, handoverAcceptance: accepting,
     allowUnregistered: READS.includes(command) || migrationRead || ["coordinator-register", "ledger-init"].includes(command) || accepting });
   ROOT = context.coordinatorRoot;
@@ -1106,8 +1122,10 @@ function dispatch(): void {
     if (!writers.includes(context.checkoutRoot) || !context.cwdRoot || !writers.includes(context.cwdRoot)) {
       throw new FactoryError(`writes must run from the coordinator checkout at ${writers.join(" or ")}`, 3);
     }
-    if (config.ledger && git(["status", "--porcelain", "--", "factory/config.json"], { cwd: CODE }).out) {
-      throw new FactoryError(`${effective.path} has uncommitted changes; commit or discard them before writing`, 3);
+    // Policy and code are in the person's checkout, which may be on any branch: only the default branch's policy counts.
+    if (config.ledger && !git(["diff", "--quiet", `refs/heads/${config.defaultBranch}`, "--", "factory/config.json"],
+      { cwd: CODE, allowFail: true }).ok) {
+      throw new FactoryError(`${effective.path} differs from the one on ${config.defaultBranch}; writes use only that policy`, 3);
     }
     if (pending.length) throw new FactoryError("reconcile pending state in the coordinator before writing", 3);
     if (!["coordinator-register", "ledger-init"].includes(command) && !accepting) {

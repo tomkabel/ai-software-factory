@@ -127,9 +127,43 @@ test("ledger writes fail closed: a builder worktree, an edited policy, an unmerg
   const unmerged = run(["record-merge", "T-002", candidate, "claimed"]);
   assert.equal(unmerged.status, 1);
   assert.match(unmerged.stderr, /nothing was merged/);
+  // An older commit is on main too, but the pull request is still open.
+  const claimed = run(["record-merge", "T-002", "origin/main", "claimed"]);
+  assert.equal(claimed.status, 1);
+  assert.match(claimed.stderr, /pull request #1 of T-002 is OPEN, not merged/);
   assert.equal(world.status("T-002"), "approved");
+  // Another branch may be checked out, as long as the policy is main's.
+  world.repo.git("switch", "-qc", "feature");
+  assert.equal(run(["log", "T-002", "approve", JSON.stringify({ decision: "MERGE", reason: "again", mustEscalate: false })]).status, 0);
+  const reviewed = readFileSync(config, "utf8");
+  writeFileSync(config, reviewed.replace('"maxRounds": 2', '"maxRounds": 9'));
+  world.repo.git("commit", "-qam", "loosen the policy off main");
+  assert.match(run(["set", "T-002", "needs-human", "x"]).stderr, /differs from the one on main/);
+  world.repo.git("switch", "-q", "main");
   writeFileSync(config, readFileSync(config, "utf8").replace('"maxRounds": 2', '"maxRounds": 9'));
   const edited = run(["set", "T-002", "needs-human", "x"]);
   assert.equal(edited.status, 3);
-  assert.match(edited.stderr, /uncommitted changes/);
+  assert.match(edited.stderr, /differs from the one on main/);
+  assert.equal(world.status("T-002"), "approved");
+});
+
+test("ledger-init keeps every record when main was cleaned up in parts, and rebuilds a lost worktree", (t) => {
+  const world = new PrWorld(t);
+  world.repo.write("factory/tickets/.gitkeep", "");
+  world.repo.git("add", "factory/tickets/.gitkeep");
+  world.repo.git("commit", "-qm", "keep the directory");
+  world.factory("coordinator-register", "--re-register", "--reconciled-head", world.repo.git("rev-parse", "HEAD"));
+  const board = JSON.parse(world.factory("board", "--json")).data;
+  world.repo.git("rm", "-rq", "factory/specs", "factory/tickets/T-001.md");
+  world.repo.git("commit", "-qm", "first half of the cleanup");
+  world.repo.git("rm", "-q", "factory/tickets/T-002.md", "factory/tickets/T-003.md");
+  world.repo.git("commit", "-qm", "second half, .gitkeep left behind");
+  const ledger = world.moveLedger();
+  assert.deepEqual(JSON.parse(world.factory("board", "--json")).data, board);
+  assert.ok(existsSync(join(ledger, "factory/specs/T-002.md")));
+
+  // The worktree folder is gone; the branch has everything.
+  world.repo.git("worktree", "remove", "--force", ledger);
+  world.factory("ledger-init", "--path", ledger, "--json");
+  assert.deepEqual(JSON.parse(world.factory("board", "--json")).data, board);
 });

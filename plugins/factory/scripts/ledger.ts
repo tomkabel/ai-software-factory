@@ -76,37 +76,44 @@ function importHistory(git: ReturnType<typeof runner>, commits: string[]): strin
     const readme = git(["hash-object", "-w", "--stdin"], { input: README });
     const kaizen = git(["hash-object", "-w", "--stdin"],
       { input: readFileSync(new URL("../templates/kaizen.md", import.meta.url), "utf8") });
+    // Entries are laid over what is there. The factory never deletes a record, so a deletion on the
+    // default branch is the cleanup that comes with this move, whole or in parts, and must not follow it.
+    git(["read-tree", "--empty"], { env });
     const tree = (entries: string): string => {
-      git(["read-tree", "--empty"], { env });
-      git(["update-index", "-z", "--index-info"], { env, input: `100644 blob ${readme}\tfactory/README.md\0${entries}` });
+      git(["update-index", "-z", "--index-info"], { env, input: entries });
       return git(["write-tree"], { env });
     };
     // Its own root commit: a guard comparing patches with the default branch must not
     // take the replayed commits for work that is already merged.
-    let tip = git(["commit-tree", tree(""), "-m", "factory: start the ledger branch"]);
-    let hasKaizen = false;
+    let last = tree(`100644 blob ${readme}\tfactory/README.md\0`);
+    let tip = git(["commit-tree", last, "-m", "factory: start the ledger branch"]);
     for (const commit of commits) {
-      const entries = git(["ls-tree", "-r", "-z", commit, "--", ...LEDGER_PATHS]);
-      // The default branch may already have dropped the records; the ledger keeps the last ones.
-      if (!entries) continue;
+      const next = tree(git(["ls-tree", "-r", "-z", commit, "--", ...LEDGER_PATHS]));
+      if (next === last) continue;
+      last = next;
       const [name, email, date, committer, committerEmail, committed] =
         git(["show", "-s", "--format=%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI", commit]).split("\0");
       const subject = git(["show", "-s", "--format=%s", commit]);
-      tip = git(["commit-tree", tree(entries), "-p", tip, "-F", "-"], { input: `${subject}\n\nImported-from: ${commit}\n`, env: {
+      tip = git(["commit-tree", next, "-p", tip, "-F", "-"], { input: `${subject}\n\nImported-from: ${commit}\n`, env: {
         GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date,
         GIT_COMMITTER_NAME: committer, GIT_COMMITTER_EMAIL: committerEmail, GIT_COMMITTER_DATE: committed } });
-      hasKaizen = entries.includes("\tfactory/kaizen.md\0") || entries.endsWith("\tfactory/kaizen.md");
     }
-    if (!hasKaizen) {
-      const entries = git(["ls-tree", "-r", "-z", tip, "--", ...LEDGER_PATHS]);
-      const separator = entries && !entries.endsWith("\0") ? "\0" : "";
-      tip = git(["commit-tree", tree(`${entries}${separator}100644 blob ${kaizen}\tfactory/kaizen.md\0`), "-p", tip,
-        "-m", "factory: add the kaizen list"]);
+    if (!git(["ls-tree", "--name-only", last, "factory/kaizen.md"])) {
+      tip = git(["commit-tree", tree(`100644 blob ${kaizen}\tfactory/kaizen.md\0`), "-p", tip, "-m", "factory: add the kaizen list"]);
     }
     return tip;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
+}
+
+/** The branch is the record; its folder can be made again. Without it no command resolves the coordinator. */
+export function restoreLedgerWorktree(root: string): void {
+  const git = runner(root);
+  const registration = readRegistration(realpathSync(git(["rev-parse", "--path-format=absolute", "--git-common-dir"])));
+  if (!registration || existsSync(registration.checkout) || !hasRef(git, `refs/heads/${registration.branch}`)) return;
+  git(["worktree", "prune"]);
+  git(["-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", registration.checkout, registration.branch]);
 }
 
 /** Idempotent: a rerun after a partial failure adopts the branch and worktree that exist. */

@@ -139,7 +139,7 @@ export class PrWorld {
     const config = JSON.parse(readFileSync(file, "utf8"));
     config.ledger = { branch: "factory-ledger" };
     writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
-    this.repo.git("rm", "-rq", "factory/tickets", "factory/specs", "factory/runs", "factory/kaizen.md");
+    this.repo.git("rm", "-rq", "--ignore-unmatch", "factory/tickets", "factory/specs", "factory/runs", "factory/kaizen.md");
     this.repo.git("add", "factory/config.json");
     this.repo.git("commit", "-qm", "move the records to factory-ledger");
     this.repo.git("push", "-q", "origin", "main");
