@@ -125,18 +125,22 @@ Evaluator feedback to fix:
 From each builder's report, record the branch and worktree:
 `factory log <id> build '{"round":<r>,"branch":"<b>","worktree":"<w>"}'`, where `<w>` is the worktree path relative to the repository root (for example `.claude/worktrees/<name>`), never an absolute host path.
 If a report says check or e2e failed, treat it as an inspection FAIL with the
-report as feedback.
+report as feedback. If it says `blocked`, still run the inspection station: the
+evaluator decides whether the environment really stops the ticket.
 
 ### 5. Inspection station (parallel)
 Run `set <id> reviewing`, then launch one `factory:evaluator` per built ticket in a
 single message. Prompt: ticket id, spec path, worktree path, policy digest, and a
 supervisor-provided scratch directory outside all checkouts for evidence.
-Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL","feedback":"<short>"}'`
+Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL|BLOCKED","feedback":"<short>"}'`
 
 On FAIL:
 - If this ticket has had fewer than `maxRounds` builds, go back to step 4 for
   this ticket with a fresh builder, `CONTINUE FROM` its branch, and the feedback.
 - Otherwise `set <id> needs-human "failed inspection <maxRounds> times"`.
+
+On BLOCKED: do not start another build, whatever rounds are left; a builder cannot
+fix the environment. Run `set <id> needs-human "blocked: <what could not run>"`.
 
 ### 6. Approval gate
 For each PASS, launch a `factory:approver` with the ticket id, branch, spec path, verdict and policy digest.
