@@ -29,6 +29,7 @@ Then, in Claude Code, run `/factory:init`.
 | `bin/factory` | The CLI, on the PATH of Claude's Bash tool while the plugin is enabled |
 | `scripts/cli.ts` | The CLI itself: ledger, ticket selection, escalation rules, merge queue, reports |
 | `scripts/intake.ts` | `factory intake`: files tickets from the repository's plans via `factory/intake.json` sources (ADR 008) |
+| `scripts/ledger.ts` | `factory ledger-init`: moves the records to their own branch and worktree (ADR 010) |
 | `scripts/listen-issues.sh` | Turns GitHub issues labeled `factory` into tickets and runs them |
 | `templates/` | What `/factory:init` copies into a repository |
 
@@ -100,6 +101,22 @@ source command with the ledger on stdin, and files one ticket per item whose
 `<source>#<id>` key no ticket carries as `source:` yet. It is a dry run without
 `--apply`, never starts a run, and files through `factory add`, so a second run
 files nothing. The source contract is in `docs/decisions/008-plan-intake.md`.
+
+### Records on their own branch
+
+Set `"ledger": {"branch": "factory-ledger"}` next to `pullRequests` when the default branch only
+accepts pull requests. The tickets, specs, run logs and kaizen list then live on that branch, in a
+second worktree, and the factory never commits to, merges into or pushes the default branch. To
+move an existing repository:
+
+1. Through a pull request, set `ledger` in `factory/config.json` and remove `factory/tickets`,
+   `factory/specs`, `factory/runs` and `factory/kaizen.md`.
+2. Pull it, then run `factory ledger-init` from the main checkout (`--dry-run` shows the plan).
+   It copies the records with their history and moves the coordinator registration.
+
+Keep running `factory` from the main checkout. Ordinary commits to the default branch no longer
+need `coordinator-register --re-register`. `preflight` stops a run while the local default branch
+differs from the remote one. See `docs/decisions/010-ledger-branch.md`.
 
 ## Notes for changing it
 

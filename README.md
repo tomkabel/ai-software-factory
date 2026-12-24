@@ -384,7 +384,8 @@ records how long your review took. The next `pr-sync` brings the GitHub merge th
 authenticated `gh`. Tickets that wait on you without a PR (failed inspection, an infrastructure stop,
 a run that died) get a `factory:stuck` issue assigned to you instead; close it with
 `reject: <reason>` to reject the ticket, or without to snooze it. See
-`docs/decisions/007-pull-request-review-gate.md`.
+`docs/decisions/007-pull-request-review-gate.md`. If your default branch only accepts pull requests,
+keep the factory's records on their own branch: `docs/decisions/010-ledger-branch.md`.
 
 ### Improving the factory (kaizen)
 

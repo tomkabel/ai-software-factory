@@ -111,6 +111,8 @@ test("policy validation rejects malformed fields and accepts only ignored coordi
     [{ pullRequests: { remote: "bad remote", branchPrefix: "factory/" } }, /pullRequests.remote must be a Git remote name/],
     [{ pullRequests: { remote: "origin" } }, /pullRequests.branchPrefix/],
     [{ pullRequests: { remote: "origin", branchPrefix: "bad..prefix/" } }, /pullRequests.branchPrefix must form valid Git branch names/],
+    [{ ledger: { branch: "factory-ledger" } }, /ledger needs pullRequests/],
+    [{ pullRequests: { remote: "origin", branchPrefix: "factory/" }, ledger: { branch: "main" } }, /ledger.branch must differ from defaultBranch/],
     [{ pullRequests: { remote: "origin", branchPrefix: "factory/", autoMerge: true } }, /pullRequests.autoMerge is not supported/],
   ] as const) {
     repo.write(path, baseline);

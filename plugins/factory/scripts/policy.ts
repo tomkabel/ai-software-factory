@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { designatedCheckoutFor, readRegistration } from "./coordinator.ts";
+import { designatedCheckoutFor, primaryWorktree, readRegistration } from "./coordinator.ts";
 import { FactoryError, gitEnv } from "./factory-error.ts";
 
 export { FactoryError, gitEnv };
@@ -26,6 +26,8 @@ export interface Policy {
   supervisedCanary: { enabled: true; maxBudgetUsd: number; stopAt: "approved" } | null;
   /** ADR 007. Absent from the digest when unset, so existing policies keep their digest. */
   pullRequests?: { remote: string; branchPrefix: string };
+  /** ADR 010. The branch that holds the factory's records. Absent from the digest when unset. */
+  ledger?: { branch: string };
 }
 
 function readGit(cwd: string, ...args: string[]): string {
@@ -100,6 +102,8 @@ export function resolveContext(options: { root?: string; file?: string; cwd?: st
     checkoutRoot: selected.root,
     cwdRoot: ambient?.root,
     coordinatorRoot: coordinator.root,
+    // A ledger branch (ADR 010) holds records only; policy and code are in the main checkout.
+    codeRoot: existsSync(join(coordinator.root, "factory/config.json")) ? coordinator.root : primaryWorktree(coordinator.common),
     commonDir: coordinator.common,
     authority,
     registration,
@@ -191,7 +195,7 @@ export function loadPolicy(root: string, expected?: string) {
   if (!existsSync(path)) throw new FactoryError(`${path} not found. Run /factory:init in the coordinator checkout first.`);
   const fields = record(readConfig(root, path), "config", [
     "defaultBranch", "maxParallel", "maxRounds", "maxDiffLines", "maxTestDiffLines", "commands", "editChecks", "alwaysEscalate", "migrations", "models", "supervisedCanary",
-    "pullRequests",
+    "pullRequests", "ledger",
   ]);
   const defaultBranch = text(fields.defaultBranch, "defaultBranch");
   try {
@@ -257,11 +261,24 @@ export function loadPolicy(root: string, expected?: string) {
     }
     pullRequests = { remote, branchPrefix };
   }
+  let ledger: Policy["ledger"];
+  if (fields.ledger !== undefined && fields.ledger !== null) {
+    const branch = text(record(fields.ledger, "ledger", ["branch"]).branch, "ledger.branch");
+    try {
+      readGit(root, "check-ref-format", `refs/heads/${branch}`);
+    } catch {
+      throw new FactoryError("ledger.branch must be a valid Git branch name");
+    }
+    if (branch.startsWith("-") || branch === defaultBranch) throw new FactoryError("ledger.branch must differ from defaultBranch");
+    if (!pullRequests) throw new FactoryError("ledger needs pullRequests: without it nothing can reach the default branch");
+    ledger = { branch };
+  }
   const policy: Policy = {
     defaultBranch, commands, editChecks, alwaysEscalate, migrations, models: agentModels(root, fields.models),
     maxParallel: limit(fields.maxParallel, "maxParallel"), maxRounds: limit(fields.maxRounds, "maxRounds"),
     maxDiffLines: limit(fields.maxDiffLines, "maxDiffLines"), supervisedCanary,
     ...(pullRequests ? { pullRequests } : {}),
+    ...(ledger ? { ledger } : {}),
     // Omitted rather than null when unset, so existing policy digests do not change.
     ...(fields.maxTestDiffLines === undefined ? {} : { maxTestDiffLines: limit(fields.maxTestDiffLines, "maxTestDiffLines") }),
   };

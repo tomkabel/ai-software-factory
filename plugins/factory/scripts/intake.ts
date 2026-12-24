@@ -158,7 +158,11 @@ function main(): number {
     return 0;
   }
   const sources = readSources(readFileSync(configFile, "utf8"));
-  let ledger = readLedger(root);
+  // The tickets may be on a ledger branch (ADR 010), in another worktree than the plans.
+  const resolved = cli(root, ["config", "--json"]);
+  if (!resolved.ok) throw new Error(`cannot read the factory policy: ${resolved.stderr.slice(-500)}`);
+  const ledgerRoot = (JSON.parse(resolved.stdout) as { data: { coordinatorRoot: string } }).data.coordinatorRoot;
+  let ledger = readLedger(ledgerRoot);
   let failed = false;
   const report: Array<{ name: string; error?: string; items: PlannedItem[]; command?: string; notRun?: boolean }> = [];
   const filedNow = new Map<string, string>();
@@ -211,7 +215,7 @@ function main(): number {
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }
-      ledger = readLedger(root);
+      ledger = readLedger(ledgerRoot);
     }
     report.push({ name: source.name, items: planned });
   }

@@ -46,7 +46,8 @@ function lastIndex(events: RunEvent[], stage: string): number {
 }
 
 /** What `pr-sync` should do for one ticket, judged only from its status and run record. */
-export function planTicket(status: string, events: RunEvent[]): Plan {
+/** `personOpens`: with a ledger branch (ADR 010) a person's `human-approve` leads to a pull request too. */
+export function planTicket(status: string, events: RunEvent[], personOpens = false): Plan {
   if (!REVIEWABLE.has(status)) return { kind: "skip", reason: `status ${status}` };
   const buildAt = lastIndex(events, "build");
   if (buildAt < 0) return { kind: "skip", reason: "no build to review" };
@@ -65,7 +66,9 @@ export function planTicket(status: string, events: RunEvent[]): Plan {
     return { kind: "poll", branch, pr: { number: pr.number, url: pr.url, branch: pr.branch, head: pr.head } };
   }
 
-  // A PR is opened only for work that passed inspection and reached the approval gate for
+  if (personOpens && status === "approved" && lastIndex(events, "human-approval") > buildAt) return { kind: "open", branch };
+
+  // Otherwise a PR is opened only for work that passed inspection and reached the approval gate for
   // its latest build: approver MERGE (status approved) or ESCALATE (status needs-human).
   const approveAt = lastIndex(events, "approve");
   const evaluateAt = lastIndex(events, "evaluate");
@@ -199,11 +202,13 @@ export function prBody(input: BodyInput): string {
   const approval = last(input.events, "approve");
   const builds = input.events.filter((event) => event.stage === "build").length;
   const escalated = input.status === "needs-human";
+  const accepted = lastIndex(input.events, "human-approval") > lastIndex(input.events, "build");
   const parts = [
     `Factory ticket **${input.id}**, status \`${input.status}\`. Candidate \`${input.candidate}\`.`,
     "",
     escalated
       ? "**Escalated to a person.** The approver or a hard rule requires human review before this merges."
+      : accepted ? "**Accepted by a person, not by the factory's approver.** The pull request is the way to main."
       : "**Approved by the factory.** The supervised canary stops here; a person decides.",
     "",
     "## Request",
@@ -220,7 +225,7 @@ export function prBody(input: BodyInput): string {
     parts.push(`- Hard escalation rules: ${input.escalation.reasons.map((reason) => oneLine(reason, 300)).join("; ")}`);
   }
   parts.push("", "## Your decision", "",
-    "- **Accept:** merge this PR. The factory records the merge, integrates it into the coordinator and runs the checks.",
+    "- **Accept:** merge this PR. The factory records the merge on its next sync.",
     "- **Reject:** close this PR. Your own last comment becomes the rejection reason; other accounts' comments are ignored.",
     "- Optional comment lines: `review: 15m` records how long your review took; `kaizen: <improvement>` files a factory improvement when you reject.",
     "",

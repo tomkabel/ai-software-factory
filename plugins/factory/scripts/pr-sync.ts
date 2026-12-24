@@ -4,7 +4,8 @@
 // decided pull request into the ledger: merged on GitHub -> `human-approve` + `merge`
 // of the GitHub merge commit; closed -> `set rejected` (+ `kaizen-add`). Every ledger
 // write goes through the factory CLI as a child process, so the coordinator, policy
-// and merge checks stay the single path. Needs `git` and an authenticated `gh`.
+// and merge checks stay the single path. With a ledger branch (ADR 010) nothing is merged or
+// pushed to the default branch: the merge is recorded, and the ledger branch is pushed. Needs `git` and an authenticated `gh`.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +31,8 @@ if (values.help) {
 }
 const dryRun = values["dry-run"] ?? false;
 let ROOT = resolve(values.root ?? process.cwd());
+// Git and gh run where the code is: the repository's push hooks need it.
+let CODE = ROOT;
 
 // Only these read commands (a subset of READS in cli.ts) get a deadline. Every other command writes the ledger
 // or holds a coordinator reservation (`merge` runs policy checks), and a timed-out write can stop partway through,
@@ -62,7 +65,7 @@ function isTimeout(error: unknown): boolean {
 
 function run(command: string, args: string[], input?: string): string {
   try {
-    return execFileSync(command, args, { cwd: ROOT, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], timeout: 120_000,
+    return execFileSync(command, args, { cwd: CODE, encoding: "utf8", input, stdio: ["pipe", "pipe", "pipe"], timeout: 120_000,
       env:{ ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } }).trimEnd();
   } catch (error) {
     if (isTimeout(error)) throw error;
@@ -75,13 +78,13 @@ const git = (...args: string[]) => run("git", ["-c", "core.fsmonitor=false", ...
 const gh = (...args: string[]) => run("gh", args);
 
 function succeeds(command: string, args: string[]): boolean {
-  const result = spawnSync(command, args, { cwd: ROOT, stdio: "ignore", timeout: 120_000 });
+  const result = spawnSync(command, args, { cwd: CODE, stdio: "ignore", timeout: 120_000 });
   // A hung probe is an operational failure, not a negative answer.
   if (isTimeout(result.error)) throw result.error;
   return result.status === 0;
 }
 
-interface Policy { defaultBranch: string; pullRequests?: { remote: string; branchPrefix: string } }
+interface Policy { defaultBranch: string; pullRequests?: { remote: string; branchPrefix: string }; ledger?: { branch: string } }
 interface ShowData { ticket: { id: string; title: string; status: string }; markdown: string; spec: string | null;
   run: { events: RunEvent[] } | null }
 
@@ -105,8 +108,9 @@ function readOrFinish<T>(read: () => T): T {
   }
 }
 
-const config = readOrFinish(() => factoryJson<{ coordinatorRoot: string; policy: Policy }>(["config"]));
+const config = readOrFinish(() => factoryJson<{ coordinatorRoot: string; codeRoot: string; policy: Policy }>(["config"]));
 ROOT = config.coordinatorRoot;
+CODE = config.codeRoot;
 const policy = config.policy;
 
 if (!policy.pullRequests) {
@@ -209,6 +213,12 @@ function settle(id: string, prNumber: number, url: string): void {
   if (!succeeds("git", ["cat-file", "-e", `${commit}^{commit}`])) {
     throw new StepError(`merge commit ${commit} of PR #${prNumber} is not reachable from ${remote}/${main}`);
   }
+  if (policy.ledger) {
+    factory(["record-merge", id, commit, decision.reason]);
+    logEvent(id, "pr-decision", event);
+    outcomes.push({ id, result: "merged", detail: `PR #${prNumber} by ${decision.by}, ${decision.latencyMinutes} min`, url });
+    return;
+  }
   if (!alreadyApproved(id, commit)) factory(["human-approve", id, commit, decision.reason]);
   const merged = factory(["merge", id, commit], { allowFail: true });
   const result = lastJson(merged.stdout).result;
@@ -283,6 +293,24 @@ function publishDefault(): void {
   defaultPushed = true;
 }
 
+/** With a ledger branch the default branch is never pushed, so a build on unpublished commits cannot be shown alone. */
+function assertPublishedBase(candidate: string): void {
+  fetchDefault();
+  const base = git("merge-base", `refs/heads/${main}`, candidate);
+  if (!succeeds("git", ["merge-base", "--is-ancestor", base, tracking])) {
+    throw new StepError(`the build starts from ${main} commits that are not on ${remote}/${main} (${base.slice(0, 12)}); `
+      + "get them merged through a pull request first, then pr-sync again");
+  }
+}
+
+/** The records' only copy off this machine. Fast-forward only; a failure never blocks a decision. */
+function publishLedger(branch: string): void {
+  const local = git("rev-parse", `refs/heads/${branch}`);
+  const pushed = succeeds("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${branch}`])
+    ? git("rev-parse", `refs/remotes/${remote}/${branch}`) : undefined;
+  if (local !== pushed) git("push", "--quiet", remote, `refs/heads/${branch}:refs/heads/${branch}`);
+}
+
 function open(id: string, data: ShowData, branch: string): void {
   const candidate = git("rev-parse", "--verify", "--end-of-options", `${branch}^{commit}`);
   const head = `${branchPrefix}${id}`;
@@ -295,7 +323,8 @@ function open(id: string, data: ShowData, branch: string): void {
     outcomes.push({ id, result: `would open a PR from ${head} at ${candidate.slice(0, 12)}`, detail: title });
     return;
   }
-  publishDefault();
+  if (policy.ledger) assertPublishedBase(candidate);
+  else publishDefault();
   git("push", "--quiet", remote, `${candidate}:refs/heads/${head}`);
   // A previous run may have created the PR and failed before logging it; adopt that PR instead of
   // opening a second one for the same head.
@@ -453,7 +482,7 @@ const board = readOrFinish(() => factoryJson<Array<{ status: string; tickets: Ar
 const unreadable = new Set<string>();
 function loadTicket(id: string) {
   const data = show(id);
-  return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? []) };
+  return { id, data, plan: planTicket(data.ticket.status, data.run?.events ?? [], policy.ledger !== undefined) };
 }
 const watched = board.filter(({ status }) => WATCHED.has(status)).flatMap(({ tickets }) => tickets).flatMap(({ id }) => {
   try {
@@ -499,6 +528,13 @@ try {
   syncStuck(settled, unreadable);
 } catch (error) {
   outcomes.push({ id: "-", result: "error checking stuck tickets", detail: (error as Error).message, error: true });
+}
+if (policy.ledger && !dryRun) {
+  try {
+    publishLedger(policy.ledger.branch);
+  } catch (error) {
+    outcomes.push({ id: "-", result: `error pushing ${policy.ledger.branch}`, detail: describeError(error), error: true });
+  }
 }
 if (!outcomes.length) outcomes.push({ id: "-", result: "nothing waiting on a person" });
 finish();

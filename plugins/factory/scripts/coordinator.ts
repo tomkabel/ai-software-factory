@@ -280,6 +280,12 @@ function worktreeTopLevel(entry: string): string {
   }
 }
 
+/** The checkout that owns the repository; linked worktrees are never it. */
+export function primaryWorktree(commonDir: string): string {
+  const first = git(commonDir, "worktree", "list", "--porcelain", "-z").split("\0")[0]!;
+  return worktreeTopLevel(first.slice("worktree ".length));
+}
+
 function worktreeRoots(commonDir: string): Set<string> {
   const listing = git(commonDir, "worktree", "list", "--porcelain", "-z");
   return new Set(listing.split("\0").filter((entry) => entry.startsWith("worktree "))
@@ -415,7 +421,7 @@ export function readRegistration(commonDir: string): CoordinatorRegistration | u
 }
 
 export function registerCoordinator(commonDir: string, checkout: string, expectedBranch: string,
-  options: { reRegister?: boolean; reconciledHead?: string } = {}): CoordinatorRegistration {
+  options: { reRegister?: boolean; reconciledHead?: string; moveFrom?: string } = {}): CoordinatorRegistration {
   const paths = coordinatorPaths(commonDir);
   const initial = assertCheckout(paths.commonDir, checkout, expectedBranch);
   const canonicalCheckout = initial.checkout;
@@ -431,11 +437,15 @@ export function registerCoordinator(commonDir: string, checkout: string, expecte
     if (slots.active || slots.handoffs.length) throw new FactoryError("cannot register while an operation is active or awaiting continuation", 3);
     const authority = originUrlValue ? readDesignatedCheckout(originUrlValue) : undefined;
     if (authority?.pendingHandover) throw new FactoryError("authority handover is pending acceptance; automatic registration is refused", 3);
-    if (authority && (authority.checkout !== canonicalCheckout || authority.commonDir !== paths.commonDir
+    // `ledger-init` moves the coordinator to another worktree of the same repository. It names the
+    // checkout it moves from, so it cannot take over a designation it did not read.
+    const moving = options.moveFrom !== undefined && existing?.checkout === options.moveFrom
+      && (!authority || (authority.checkout === options.moveFrom && authority.commonDir === paths.commonDir));
+    if (authority && !moving && (authority.checkout !== canonicalCheckout || authority.commonDir !== paths.commonDir
       || authority.branch !== expectedBranch)) {
       throw new FactoryError(`authority is designated at ${authority.checkout}; use the two-party coordinator-release/coordinator-accept handover`, 3);
     }
-    if (existing && existing.checkout !== canonicalCheckout) {
+    if (existing && !moving && existing.checkout !== canonicalCheckout) {
       throw new FactoryError(`coordinator already registered at ${existing.checkout}; use explicit idle handover`, 3);
     }
     if (existing && !options.reRegister) {

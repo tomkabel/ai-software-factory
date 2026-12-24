@@ -89,6 +89,8 @@ Run `factory preflight --json`. If it fails, print the problems and stop.
 ### 3. Spec station (parallel)
 For every picked ticket, launch a `factory:spec-writer` subagent in the same message
 so they run in parallel. Prompt: `Return the draft spec for <id> without writing files.`
+followed by the ticket text (`data.markdown` from `factory show <id> --json`): the spec-writer cannot
+run commands, and the ticket may be on another branch.
 The supervisor must publish the draft through the coordinator before advancing
 the ticket.
 - Canary mode: for each ticket run
@@ -132,7 +134,7 @@ evaluator decides whether the environment really stops the ticket.
 
 ### 5. Inspection station (parallel)
 Run `set <id> reviewing`, then launch one `factory:evaluator` per built ticket in a
-single message. Prompt: ticket id, spec path, worktree path, policy digest, and a
+single message. Prompt: ticket id, worktree path, policy digest, and a
 supervisor-provided scratch directory outside all checkouts for evidence.
 Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL|BLOCKED","feedback":"<short>"}'`
 
@@ -145,7 +147,7 @@ On BLOCKED: do not start another build, whatever rounds are left; a builder cann
 fix the environment. Run `set <id> needs-human "blocked: <what could not run>"`.
 
 ### 6. Approval gate
-For each PASS, launch a `factory:approver` with the ticket id, branch, spec path, verdict and policy digest.
+For each PASS, launch a `factory:approver` with the ticket id, branch, verdict and policy digest.
 Run `factory escalation-check <branch> --json` yourself and read `data.mustEscalate`
 and its reasons; the approver's decision never overrides it.
 Record: `log <id> approve '{"decision":"MERGE|ESCALATE","reason":"<reason>","mustEscalate":<true|false>}'`
@@ -163,7 +165,8 @@ Do not run `pr-sync` yourself: the operator's wrapper runs it after this
 session, outside the model, because it pushes and merges. Do not merge. Then stop.
 
 ### 7. Merge queue (non-canary only)
-Print, for each `approved` ticket, exactly:
+With `data.policy.ledger` set (ADR 010) `factory merge` refuses: print what canary mode prints
+with `pullRequests` set, and go to step 8. Otherwise print, for each `approved` ticket, exactly:
 `<id> approved; human: factory human-approve <id> <branch> "<reason>" && factory merge <id> <branch>`
 and go to step 8. The human accepts every merge. `human-approve` records the
 candidate commit, base and policy digest; `merge` recomputes policy before merging.
