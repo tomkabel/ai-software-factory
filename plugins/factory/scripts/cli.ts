@@ -394,6 +394,7 @@ function approvalBaseMatches(approved: unknown, current: string, id: string): bo
 }
 
 const SPEC_HEADINGS = ["Goal", "Acceptance criteria", "Out of scope", "Files likely to change", "Needs human"] as const;
+const MAX_CRITERIA = 12;
 const MAX_SPEC_BYTES = 64 * 1024;
 const MAX_KAIZEN_BYTES = 1000;
 
@@ -423,9 +424,9 @@ function validateSpecDraft(ticket: Ticket, content: string): string {
   if (!specSection(content, "Goal")) usage("spec Goal section cannot be blank");
 
   const criteria = specSection(content, "Acceptance criteria").split("\n").map((line) => line.trim()).filter(Boolean);
-  if (criteria.length < 3 || criteria.length > 6 || criteria.some((line, index) =>
+  if (criteria.length < 3 || criteria.length > MAX_CRITERIA || criteria.some((line, index) =>
     !new RegExp(`^${index + 1}\\.\\s+.+\\(\\s*check:\\s*\\S[^)]*\\)\\s*$`, "i").test(line))) {
-    usage("spec needs three to six numbered acceptance criteria, each ending with a non-empty (check: ...)");
+    usage(`spec needs 3 to ${MAX_CRITERIA} numbered acceptance criteria, each ending with a non-empty (check: ...)`);
   }
 
   const outOfScope = specSection(content, "Out of scope").split("\n").map((line) => line.trim()).filter(Boolean);
