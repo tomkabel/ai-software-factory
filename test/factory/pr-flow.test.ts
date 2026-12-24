@@ -19,6 +19,7 @@ test("opens a PR only for work that reached the approval gate on its latest buil
   assert.match((planTicket("approved", [build, pass, merge, { ...build, round: 2, branch: "build-2" }]) as { reason: string }).reason,
     /no approval decision/);
   assert.match((planTicket("needs-human", [build, { ...pass, verdict: "FAIL" }, escalate]) as { reason: string }).reason, /did not pass/);
+  assert.match((planTicket("needs-human", [build, { ...pass, verdict: "BLOCKED" }, escalate]) as { reason: string }).reason, /did not pass/);
   assert.match((planTicket("needs-human", [build, pass, merge]) as { reason: string }).reason, /without an escalation/);
   assert.match((planTicket("approved", []) as { reason: string }).reason, /no build/);
 });
@@ -59,13 +60,20 @@ test("turns a decided PR into a ledger decision", () => {
   const base = { number: 3, url: "u", createdAt: "2020-01-01T00:00:00Z", headRefOid: head };
   assert.equal(decide({ ...base, state: "OPEN" }), undefined);
   assert.deepEqual(decide({ ...base, state: "MERGED", mergedAt: "2020-01-01T00:14:29Z", mergeCommit: { oid: "b".repeat(40) },
-    mergedBy: { login: "reviewer" }, comments: [{ createdAt: at, body: "LGTM\nreview: 12m" }] }), {
+    mergedBy: { login: "reviewer" }, comments: [{ createdAt: at, body: "LGTM\nreview: 12m", author: { login: "reviewer" } },
+      { createdAt: "2030-01-01T00:00:00Z", body: "Review limit reached\nreview: 9h", author: { login: "review-bot" } }] }), {
     decision: "MERGED", number: 3, by: "reviewer", head, latencyMinutes: 14, reviewMinutes: 12,
     reason: "merged on GitHub in PR #3 by reviewer: LGTM", mergeCommit: "b".repeat(40),
   });
   assert.deepEqual(decide({ ...base, state: "CLOSED", closedAt: "2020-01-01T01:00:00Z" }, "closer"), {
     decision: "CLOSED", number: 3, by: "closer", head, latencyMinutes: 60, reason: "PR #3 closed by closer without a comment",
   });
+  const botOnly = [{ createdAt: at, body: "Summary\nkaizen: buy a plan", author: { login: "review-bot" } }];
+  for (const closer of ["closer", undefined]) {
+    const closed = decide({ ...base, state: "CLOSED", closedAt: at, comments: botOnly }, closer)!;
+    assert.match(closed.reason, /without a comment$/);
+    assert.equal(closed.kaizen, undefined);
+  }
   assert.throws(() => decide({ ...base, state: "MERGED", mergedAt: at }), /no merge commit/);
 });
 

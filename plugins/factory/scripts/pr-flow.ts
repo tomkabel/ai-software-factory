@@ -144,7 +144,9 @@ export interface Decision {
 /** Turns a decided PR into the ledger event; undefined while the PR is still open. */
 export function decide(pr: PullRequestState, closedBy?: string): Decision | undefined {
   if (pr.state === "OPEN") return undefined;
-  const directives = readDirectives(pr.comments);
+  const by = (pr.state === "MERGED" ? pr.mergedBy?.login : closedBy) || "unknown";
+  // Only the person who decided speaks for the decision: review bots comment on the same PR.
+  const directives = readDirectives(pr.comments?.filter((comment) => comment.author?.login === by));
   const decidedAt = pr.state === "MERGED" ? pr.mergedAt : pr.closedAt;
   const elapsed = Date.parse(decidedAt ?? "") - Date.parse(pr.createdAt);
   const latencyMinutes = Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed / 60000)) : 0;
@@ -153,11 +155,9 @@ export function decide(pr: PullRequestState, closedBy?: string): Decision | unde
   if (pr.state === "MERGED") {
     const oid = pr.mergeCommit?.oid;
     if (!oid) throw new Error(`PR #${pr.number} is merged but reports no merge commit`);
-    const by = pr.mergedBy?.login || "unknown";
     const reason = oneLine(`merged on GitHub in PR #${pr.number} by ${by}${directives.note ? `: ${directives.note}` : ""}`, 600);
     return { ...base, decision: "MERGED", by, reason, mergeCommit: oid };
   }
-  const by = closedBy || "unknown";
   const reason = oneLine(directives.note
     ? `PR #${pr.number} closed by ${by}: ${directives.note}`
     : `PR #${pr.number} closed by ${by} without a comment`, 600);
@@ -221,7 +221,7 @@ export function prBody(input: BodyInput): string {
   }
   parts.push("", "## Your decision", "",
     "- **Accept:** merge this PR. The factory records the merge, integrates it into the coordinator and runs the checks.",
-    "- **Reject:** close this PR. Your last comment becomes the rejection reason.",
+    "- **Reject:** close this PR. Your own last comment becomes the rejection reason; other accounts' comments are ignored.",
     "- Optional comment lines: `review: 15m` records how long your review took; `kaizen: <improvement>` files a factory improvement when you reject.",
     "",
     `<!-- factory-ticket: ${input.id} -->`);
