@@ -96,6 +96,8 @@ the ticket.
   `spec-accept` reads the operation token that `operation-exec` exports to its
   child, requires the ticket to be `ready`, validates the draft and commits it
   itself. Do this before any `set <id> specced`. Run tickets one at a time.
+  If it rejects the draft, send the error to a fresh spec-writer once; if the second
+  draft is rejected too, `set <id> needs-human "spec rejected: <error>"`.
 - Otherwise that command is not yet usable from this skill; do not publish it directly.
 
 Then for each ticket:

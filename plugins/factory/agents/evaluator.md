@@ -21,7 +21,7 @@ choosing a factory state path.
 
 1. Read the spec. Read the diff: `cd <worktree> && git diff <default branch>...HEAD`.
 2. Run `factory config --root <worktree> --json --policy-digest <provided digest>`.
-   If it fails or `contractVersion` is not 1, return FAIL. Run
+   If it fails or `contractVersion` is not 1, return BLOCKED. Run
    `data.policy.commands.check` and `data.policy.commands.e2e` from `data.checkoutRoot`.
    Record pass or fail, or `blocked` when the command could not run at all: a lock
    that stays held, a missing tool or service, a denied permission. Retry a held
