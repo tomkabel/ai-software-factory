@@ -21,9 +21,11 @@ choosing a factory state path.
 
 1. Read the spec. Read the diff: `cd <worktree> && git diff <default branch>...HEAD`.
 2. Run `factory config --root <worktree> --json --policy-digest <provided digest>`.
-   If it fails or `contractVersion` is not 1, return FAIL. Run
+   If it fails or `contractVersion` is not 1, return BLOCKED. Run
    `data.policy.commands.check` and `data.policy.commands.e2e` from `data.checkoutRoot`.
-   Record pass or fail.
+   Record pass or fail, or `blocked` when the command could not run at all: a lock
+   that stays held, a missing tool or service, a denied permission. Retry a held
+   lock once, then stop waiting.
 3. If `data.policy.commands.screenshot` is not `null`, take a screenshot of the app from
    the worktree: run it with `{out}` replaced by `<evidence dir>/after.png`,
    then open the image with the Read tool and look at it. If it is `null`,
@@ -42,18 +44,21 @@ End with exactly one JSON block:
 ```json
 {
   "ticket": "<id>",
-  "verdict": "PASS or FAIL",
-  "checks": { "check": "pass|fail", "e2e": "pass|fail" },
+  "verdict": "PASS, FAIL or BLOCKED",
+  "checks": { "check": "pass|fail|blocked", "e2e": "pass|fail|blocked" },
   "criteria": [
     { "n": 1, "met": true, "evidence": "<what you saw>" }
   ],
-  "feedback": "<for FAIL: numbered, specific fixes the next builder can act on. For PASS: empty>"
+  "feedback": "<for FAIL: numbered, specific fixes the next builder can act on. For BLOCKED: what could not run, the exact error, and what a person must fix. For PASS: 'all criteria met'>"
 }
 ```
 
 ## Rules
 
 - PASS only if both checks pass and every criterion is met.
+- FAIL means the work is wrong or its tests do not prove a criterion: another build can
+  fix it. BLOCKED means you found no defect, but the environment kept you from
+  collecting the evidence: another build cannot fix it. If you found any defect, FAIL.
 - Do not modify any repository file. Do not fix the problems yourself.
 - Be specific in feedback: name the file, the behavior, and what you expected to see.
 - Judge against the spec, not your own taste. A different design that meets the spec is a PASS.

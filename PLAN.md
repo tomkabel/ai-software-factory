@@ -188,7 +188,7 @@ Freeze 15 single-site control-plane mutants before scoring. Include transitions,
 
 **5a · Offline runner first.** Put sequencing, retry budgets and routing in `application/run.ts`, not `skills/run/SKILL.md`. Use a scripted station port before any live adapter.
 
-1. Start from unspecced `ready` tickets in dependency/priority/ID order. Prepare and validate 3–6 testable criteria, evidence types, human questions and structured file reservations; the coordinator alone writes and freezes the spec. Do not require a ready ticket to predict files before spec preparation.
+1. Start from unspecced `ready` tickets in dependency/priority/ID order. Prepare and validate 3–12 testable criteria, evidence types, human questions and structured file reservations; the coordinator alone writes and freezes the spec. Do not require a ready ticket to predict files before spec preparation.
 2. Admit a single build. Compare actual additions, deletions and both rename sides to predictions; unexplained scope expansion stops for review. Verify branch, commit ancestry, worktree cleanliness, independent diff and results.
 3. Require one evidence-backed evaluator boolean per frozen criterion, no omissions or duplicates. Any false means FAIL. Record the deterministic decision before obtaining a separate advisory approver recommendation, without autonomy targets. A model cannot order rework or promote itself. Before graduation, human review decides whether to rework an advisory FAIL within budget. A malformed response is never interpreted by another model.
 

@@ -34,7 +34,7 @@ TICKET: <id>
 WORKTREE: <absolute path of your worktree>
 BRANCH: <branch name>
 CHANGED: <files you changed, comma separated>
-TESTS: <what you added> | check: pass/fail | e2e: pass/fail
+TESTS: <what you added> | check: pass/fail/blocked | e2e: pass/fail/blocked
 NOTES: <anything the evaluator should know, or "none">
 ```
 
@@ -43,5 +43,8 @@ NOTES: <anything the evaluator should know, or "none">
 - Stay inside your worktree. Do not edit `factory/` or `.claude/`.
 - Do not add dependencies. Do not change unrelated code or reformat files you did not need to touch.
 - Do not weaken or delete existing tests to make them pass.
+- Report `blocked` only when a command could not run at all (a lock that stays held, a
+  missing tool or service), with the exact error in NOTES. A command that ran and
+  failed is `fail`.
 - If the spec is impossible as written, stop and say why in NOTES instead of improvising.
 - A hook checks your work when you try to finish. If it blocks you, fix what it reports.

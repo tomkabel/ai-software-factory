@@ -4,7 +4,7 @@ type FieldKind = "positive integer" | "non-negative integer" | "non-empty string
 
 const EVENT_SHAPES: Record<PublicLogStage, Record<string, FieldKind | readonly string[]>> = {
   build: { round: "positive integer", branch: "non-empty string", worktree: "non-empty string" },
-  evaluate: { round: "positive integer", verdict: ["PASS", "FAIL"], feedback: "non-empty string" },
+  evaluate: { round: "positive integer", verdict: ["PASS", "FAIL", "BLOCKED"], feedback: "non-empty string" },
   approve: { decision: ["MERGE", "ESCALATE"], reason: "non-empty string", mustEscalate: "boolean" },
   // ADR 007: the pull request that carries a ticket to human review, and what the person decided on it.
   pr: { number: "positive integer", url: "non-empty string", branch: "non-empty string", head: "commit" },

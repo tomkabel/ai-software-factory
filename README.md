@@ -102,6 +102,7 @@ flowchart LR
   Q --> M([Merged to main])
   A -- ESCALATE --> H([Needs human])
   I -- "FAIL, out of rounds" --> H
+  I -- "BLOCKED by the environment" --> H
   H -- "/factory:approve" --> Q
 ```
 
@@ -113,9 +114,9 @@ that runs strictly one at a time.
 
 | Station | Agent | Model | What it may change | What it hands on |
 | --- | --- | --- | --- | --- |
-| Spec | [`spec-writer`](plugins/factory/agents/spec-writer.md) | opus | Only `factory/specs/<id>.md` | A spec with 3 to 6 acceptance criteria, each saying how it will be checked |
+| Spec | [`spec-writer`](plugins/factory/agents/spec-writer.md) | opus | Only `factory/specs/<id>.md` | A spec with 3 to 12 acceptance criteria, each saying how it will be checked |
 | Build | [`builder`](plugins/factory/agents/builder.md) | sonnet | Its own worktree (`isolation: worktree`) | A commit on its branch and a fixed-format report |
-| Inspect | [`evaluator`](plugins/factory/agents/evaluator.md) | opus | Nothing (read-only) | A PASS or FAIL verdict as JSON, with evidence and numbered fixes |
+| Inspect | [`evaluator`](plugins/factory/agents/evaluator.md) | opus | Nothing (read-only) | A PASS, FAIL or BLOCKED verdict as JSON, with evidence and numbered fixes |
 | Approve | [`approver`](plugins/factory/agents/approver.md) | opus | Nothing (read-only) | MERGE or ESCALATE, with a one-sentence reason |
 | Merge | `factory merge` (the CLI) | none | `main` | A merge commit, or exit code 3 (conflict) or 4 (checks fail) |
 | Supervise | [`/factory:run`](plugins/factory/skills/run/SKILL.md) | your session | `factory/`, only through the CLI | The board and a one-line result per ticket |
@@ -196,7 +197,9 @@ met if a test actually exercises it or the screenshot shows it.
 
 A FAIL sends the ticket back to a fresh builder, which merges the previous
 branch and gets the feedback. After `maxRounds` builds (2 by default) the
-ticket goes to a person instead of looping.
+ticket goes to a person instead of looping. BLOCKED means the evaluator found no
+defect but could not run a check (a held lock, a missing tool). It goes straight
+to a person, because another build cannot fix the environment.
 
 **5. The approver** runs `factory escalation-check <branch> --json`. If
 any hard rule fires, the answer is ESCALATE and the approver can't override
@@ -222,7 +225,7 @@ is cheaper and earlier than the one after it.
 | Edit check | After every `Write` or `Edit` by any agent | Whatever the `editChecks` in `factory/config.json` catch. Here: type errors in `.ts` files and syntax errors in `.js` files. Exit code 2 sends the error straight back to the agent that made the edit. | [`check-edit.sh`](plugins/factory/hooks/check-edit.sh) |
 | Stop cord | When a builder tries to finish | Uncommitted work, or the `check` command failing. The hook blocks the builder up to 3 times, then lets it stop with a failing report so the line escalates instead of looping. | [`builder-gate.sh`](plugins/factory/hooks/builder-gate.sh) |
 | Inspection | After every build | Criteria without real evidence, broken layout, removed features, weakened tests, unrelated changes | [`evaluator.md`](plugins/factory/agents/evaluator.md) |
-| Hard rules | Before approval | Changes to `alwaysEscalate` paths, deleted files, diffs over `maxDiffLines`, edited migrations, new migrations matching the destructive pattern (here `DROP`, `RENAME` or `DELETE`) | `escalationCheck` in [`cli.ts`](plugins/factory/scripts/cli.ts) |
+| Hard rules | Before approval | Changes to `alwaysEscalate` paths, deleted files, diffs over `maxDiffLines` (or `maxTestDiffLines`), edited migrations, new migrations matching the destructive pattern (here `DROP`, `RENAME` or `DELETE`) | `escalationCheck` in [`cli.ts`](plugins/factory/scripts/cli.ts) |
 | Judgment | Before approval | Scope creep, data or security risk | [`approver.md`](plugins/factory/agents/approver.md) |
 | Merge queue | At merge | Two good branches that break each other | `merge` in [`cli.ts`](plugins/factory/scripts/cli.ts) |
 
@@ -374,7 +377,7 @@ evaluation, with the request, spec, evaluator and approver verdicts and any hard
 escalation rules in the description. Tickets that failed evaluation (for example
 `needs-human` after the last round) get no PR; review them with `/factory:approve` or
 `/factory:reject`.
-Merge the PR to accept it; close it to reject it, and your last comment becomes the
+Merge the PR to accept it; close it to reject it, and your own last comment becomes the
 reason. A `kaizen: <improvement>` comment line files a kaizen item, and `review: 15m`
 records how long your review took. The next `pr-sync` brings the GitHub merge through
 `factory merge`, so the merge checks and the ledger stay the same. Needs an
@@ -615,7 +618,8 @@ Linked worktrees use the primary checkout's policy; see [the CLI contract](plugi
 | `migrations.path` | `migrations/` | Where schema migrations live. Leave out `migrations` if your project has none. |
 | `migrations.destructive` | `\b(DROP\|RENAME\|DELETE)\b` | A regular expression. A new migration that matches it goes to a person. |
 | `alwaysEscalate` | `.claude/`, `.claude-plugin/`, `plugins/`, `factory/`, `package.json`, `package-lock.json` | Exact paths, `dir/` prefixes or globs (`*`, `?`, `**/`, `**`; anchored to the repo-relative path) that always go to a person |
-| `maxDiffLines` | `400` | Diffs larger than this go to a person |
+| `maxDiffLines` | `400` | Diffs larger than this go to a person. With `maxTestDiffLines` set, counts non-test files only |
+| `maxTestDiffLines` | not set | Optional separate cap for test files (`*.test.ts`, `*.spec.ts`, `*.selftest.ts(x)`, `e2e/`). A rename or copy counts as test only if both paths are tests |
 
 For comparison, a small Python project with a `Makefile`, Alembic
 migrations and no UI might end up with this. Alembic files also hold the

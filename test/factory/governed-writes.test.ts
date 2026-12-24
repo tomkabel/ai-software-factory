@@ -41,6 +41,18 @@ Improve the fixture behavior for a user.
 no
 `;
 
+function withCriteria(count: number): string {
+  const lines = Array.from({ length: count }, (_, index) => `${index + 1}. Behavior ${index + 1} holds (check: unit test)`);
+  return validSpec.replace(/1\. The expected[\s\S]*?\(check: screenshot\)/, lines.join("\n"));
+}
+
+test("spec-accept takes one criterion per behavior, up to twelve", (context) => {
+  const repo = new FactoryRepo();
+  context.after(() => repo.dispose());
+  const accepted = repo.cli(["spec-accept", "T-002", "--content", withCriteria(12), "--json", ...tokenArgs(begin(repo))]);
+  assert.equal(accepted.status, 0, accepted.stderr);
+});
+
 test("spec-accept publishes only a matching validated draft under an active operation", (context) => {
   const repo = new FactoryRepo();
   context.after(() => repo.dispose());
@@ -65,6 +77,8 @@ test("spec-accept rejects ticket mismatch, unsafe declared paths, invalid criter
     validSpec.replace("# T-002:", "# T-003:"),
     validSpec.replace("src/feature.ts", "../../outside.ts"),
     validSpec.replace("(check: e2e test)", ""),
+    withCriteria(2),
+    withCriteria(13),
   ]) {
     const result = repo.cli(["spec-accept", "T-002", "--content", draft, ...tokenArgs(token)]);
     assert.equal(result.status, 2, result.stderr);

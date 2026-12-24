@@ -17,6 +17,7 @@ export interface Policy {
   maxParallel: number;
   maxRounds: number;
   maxDiffLines: number;
+  maxTestDiffLines?: number;
   commands: { setup: string; check: string; e2e: string; screenshot: string | null };
   editChecks: Record<string, string>;
   alwaysEscalate: string[];
@@ -189,7 +190,7 @@ export function loadPolicy(root: string, expected?: string) {
   const path = join(root, "factory/config.json");
   if (!existsSync(path)) throw new FactoryError(`${path} not found. Run /factory:init in the coordinator checkout first.`);
   const fields = record(readConfig(root, path), "config", [
-    "defaultBranch", "maxParallel", "maxRounds", "maxDiffLines", "commands", "editChecks", "alwaysEscalate", "migrations", "models", "supervisedCanary",
+    "defaultBranch", "maxParallel", "maxRounds", "maxDiffLines", "maxTestDiffLines", "commands", "editChecks", "alwaysEscalate", "migrations", "models", "supervisedCanary",
     "pullRequests",
   ]);
   const defaultBranch = text(fields.defaultBranch, "defaultBranch");
@@ -261,6 +262,8 @@ export function loadPolicy(root: string, expected?: string) {
     maxParallel: limit(fields.maxParallel, "maxParallel"), maxRounds: limit(fields.maxRounds, "maxRounds"),
     maxDiffLines: limit(fields.maxDiffLines, "maxDiffLines"), supervisedCanary,
     ...(pullRequests ? { pullRequests } : {}),
+    // Omitted rather than null when unset, so existing policy digests do not change.
+    ...(fields.maxTestDiffLines === undefined ? {} : { maxTestDiffLines: limit(fields.maxTestDiffLines, "maxTestDiffLines") }),
   };
   if (hasOverride) warnings.push(`using coordinator command overrides from ${overridePath}`);
   const digest = `sha256:${createHash("sha256").update(canonical(policy)).digest("hex")}`;

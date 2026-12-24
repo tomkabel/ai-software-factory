@@ -44,7 +44,15 @@ no | yes, <the decision a person has to make>
 
 ## Rules
 
-- Three to six acceptance criteria. Each one names how it will be checked.
+- Three to twelve acceptance criteria, one behavior each. Each one names how it will be checked.
+- Every behavior the ticket asks for, including those stated only in prose, has its
+  own criterion or a line under "Out of scope". Never merge two behaviors into one
+  criterion to save space: the evaluator checks criteria, not the ticket's prose.
+- When a behavior has error, empty or alternative-input cases that the ticket names or
+  clearly implies, name them in the criterion.
+- If the ticket needs more than twelve criteria, list the first twelve, put each remaining
+  behavior under "Out of scope", and set "Needs human: yes, split the ticket". A spec with
+  more than twelve is rejected.
 - Visual criteria say what should be visible in a screenshot
   ("each tag renders as a colored chip"), not how it is implemented.
 - Do not edit any files, including the spec.

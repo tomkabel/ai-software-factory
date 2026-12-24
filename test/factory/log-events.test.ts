@@ -58,7 +58,7 @@ test("validates positive rounds, non-empty text and closed decision values", () 
     ["build", '{"round":0,"branch":"feature","worktree":"/tmp/w"}', /"round" must be a positive integer/],
     ["build", '{"round":1.5,"branch":"feature","worktree":"/tmp/w"}', /"round" must be a positive integer/],
     ["build", '{"round":1,"branch":" ","worktree":"/tmp/w"}', /"branch" must be a non-empty string/],
-    ["evaluate", '{"round":1,"verdict":"pass","feedback":"ok"}', /"verdict" must be one of PASS, FAIL/],
+    ["evaluate", '{"round":1,"verdict":"pass","feedback":"ok"}', /"verdict" must be one of PASS, FAIL, BLOCKED/],
     ["approve", '{"decision":"MAYBE","reason":"ok","mustEscalate":false}', /"decision" must be one of MERGE, ESCALATE/],
     ["approve", '{"decision":"MERGE","reason":"","mustEscalate":false}', /"reason" must be a non-empty string/],
     ["approve", '{"decision":"MERGE","reason":"ok","mustEscalate":"no"}', /"mustEscalate" must be a boolean/],
