@@ -41,3 +41,11 @@ factory/evidence/*
 /.graphifyignore
 /AGENTS.md
 /3a-blocker-solutions-research-prompt.md
+
+# Locally installed agent skill packs and tool state (not project source)
+/.agents/
+/.hermes/
+/_bmad/
+/.claude/skills/bmad*
+/.claude/skills/bmod-*
+/skills-lock.json
