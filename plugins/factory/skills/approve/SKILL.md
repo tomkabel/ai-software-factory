@@ -24,6 +24,8 @@ First run `factory config --json`; require `contractVersion: 1` and pass
 3. Run `factory human-approve <id> <branch> "<reason reviewed by the person>"`.
    This records the exact candidate commit and policy digest. If the branch
    changes, repeat the review and approval before merging.
+   With `data.policy.ledger` set (ADR 010), stop here and tell the user that `factory pr-sync`
+   opens a pull request for it; merging that puts the change on the default branch.
 4. Run `factory merge <id> <branch>`.
    - exit 0: merged.
    - exit 3 with `result: "conflict"` (Git merge conflict): run

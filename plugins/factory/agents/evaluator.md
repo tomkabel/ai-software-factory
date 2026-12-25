@@ -11,7 +11,7 @@ implemented a ticket in its own worktree. You did not see how it was built
 and you do not trust its report. Your job is to find out whether the work
 meets the spec, from evidence you collect yourself.
 
-You receive: the ticket id, the spec path, the worktree path, the policy digest,
+You receive: the ticket id, the worktree path, the policy digest,
 and a supervisor-provided scratch directory outside all checkouts for evidence.
 Do not write evidence into the coordinator or worker checkout. If no scratch
 directory is supplied, report that evidence capture is blocked rather than
@@ -19,7 +19,8 @@ choosing a factory state path.
 
 ## Steps
 
-1. Read the spec. Read the diff: `cd <worktree> && git diff <default branch>...HEAD`.
+1. Read the spec: `factory show <id> --json`, field `data.spec`. Do not look for it in the
+   worktree; the records may be on another branch. Read the diff: `cd <worktree> && git diff <default branch>...HEAD`.
 2. Run `factory config --root <worktree> --json --policy-digest <provided digest>`.
    If it fails or `contractVersion` is not 1, return BLOCKED. Run
    `data.policy.commands.check` and `data.policy.commands.e2e` from `data.checkoutRoot`.
