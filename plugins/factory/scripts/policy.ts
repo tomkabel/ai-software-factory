@@ -271,6 +271,11 @@ export function loadPolicy(root: string, expected?: string) {
     }
     if (branch.startsWith("-") || branch === defaultBranch) throw new FactoryError("ledger.branch must differ from defaultBranch");
     if (!pullRequests) throw new FactoryError("ledger needs pullRequests: without it nothing can reach the default branch");
+    // Pull request branches are `${branchPrefix}${ticket}`. A ledger branch inside that namespace, or one that is a
+    // parent path of it (`factory` against `factory/T-002`), cannot coexist with them as Git refs.
+    if (branch.startsWith(pullRequests.branchPrefix) || pullRequests.branchPrefix.startsWith(`${branch}/`)) {
+      throw new FactoryError(`ledger.branch ${branch} collides with the pull request branches under pullRequests.branchPrefix ${pullRequests.branchPrefix}`);
+    }
     ledger = { branch };
   }
   const policy: Policy = {

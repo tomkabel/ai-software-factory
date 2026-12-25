@@ -167,3 +167,30 @@ test("ledger-init keeps every record when main was cleaned up in parts, and rebu
   world.factory("ledger-init", "--path", ledger, "--json");
   assert.deepEqual(JSON.parse(world.factory("board", "--json")).data, board);
 });
+
+test("ledger-init --dry-run previews without asking the remote about the ledger", (t) => {
+  const world = new PrWorld(t);
+  const file = join(world.repo.root, "factory/config.json");
+  const config = JSON.parse(readFileSync(file, "utf8"));
+  config.ledger = { branch: "factory-ledger" };
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
+  world.repo.git("commit", "-qam", "name the ledger");
+  world.repo.git("push", "-q", "origin", "main");
+  const preview = world.repo.cli(["ledger-init", "--dry-run"], undefined, { env: world.env });
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /remote not checked \(dry run\)/);
+  assert.throws(() => remoteRef(world, "refs/heads/factory-ledger"), "a preview must not create the ledger on the remote");
+});
+
+test("pr-sync pushes the ledger again when the remote lost it, even though this checkout's tracking ref still names it", (t) => {
+  const world = new PrWorld(t);
+  world.moveLedger();
+  assert.equal(world.sync().status, 0);
+  world.repo.git("fetch", "-q", "origin");
+  const tip = world.repo.git("rev-parse", "factory-ledger");
+  assert.equal(world.repo.git("rev-parse", "refs/remotes/origin/factory-ledger"), tip);
+  world.repo.git("--git-dir", world.remote, "update-ref", "-d", "refs/heads/factory-ledger");
+  const synced = world.sync();
+  assert.equal(synced.status, 0, synced.stderr + synced.stdout);
+  assert.equal(remoteRef(world, "refs/heads/factory-ledger"), tip, "the records' only off-machine copy must come back");
+});

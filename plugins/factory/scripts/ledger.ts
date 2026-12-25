@@ -21,7 +21,7 @@ requests. The branch has no code and shares no history with the default branch: 
 export interface LedgerPlan {
   branch: string;
   path: string;
-  source: "existing local branch" | "existing remote branch" | "import";
+  source: "existing local branch" | "existing remote branch" | "import" | "remote not checked (dry run)";
   commits: string[];
 }
 
@@ -49,7 +49,8 @@ function settings(policy: Policy): { branch: string; remote: string } {
   return { branch: policy.ledger.branch, remote: policy.pullRequests.remote };
 }
 
-export function planLedger(codeRoot: string, commonDir: string, policy: Policy, requested?: string): LedgerPlan {
+/** `checkRemote: false` is for previews: it never contacts the remote, so the remote's state is reported as unchecked. */
+export function planLedger(codeRoot: string, commonDir: string, policy: Policy, requested?: string, checkRemote = true): LedgerPlan {
   const { branch, remote } = settings(policy);
   if (primaryWorktree(commonDir) !== codeRoot) {
     throw new FactoryError(`run ledger-init from the repository's main checkout at ${primaryWorktree(commonDir)}`, 3);
@@ -59,6 +60,7 @@ export function planLedger(codeRoot: string, commonDir: string, policy: Policy, 
   if (pending) throw new FactoryError("factory/ has uncommitted changes; commit or discard them before ledger-init", 3);
   const path = requested ? resolve(requested) : join(dirname(codeRoot), `${basename(codeRoot)}-${branch.replaceAll("/", "-")}`);
   if (hasRef(git, `refs/heads/${branch}`)) return { branch, path, source: "existing local branch", commits: [] };
+  if (!checkRemote) return { branch, path, source: "remote not checked (dry run)", commits: [] };
   // Fails closed when the remote cannot be asked: importing again would fork the ledger.
   if (git(["ls-remote", "--heads", remote, `refs/heads/${branch}`])) {
     return { branch, path, source: "existing remote branch", commits: [] };

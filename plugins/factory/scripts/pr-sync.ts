@@ -303,16 +303,16 @@ function assertPublishedBase(candidate: string): void {
   }
 }
 
-/** The records' only copy off this machine. Fast-forward only; a failure never blocks a decision. */
+/**
+ * The records' only copy off this machine. Fast-forward only; a failure never blocks a decision.
+ * Always pushes: the local remote-tracking ref can be stale, and git sends nothing when the remote already has the commit.
+ */
 function publishLedger(branch: string): void {
-  const local = git("rev-parse", `refs/heads/${branch}`);
-  const pushed = succeeds("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${branch}`])
-    ? git("rev-parse", `refs/remotes/${remote}/${branch}`) : undefined;
-  if (local !== pushed) git("push", "--quiet", remote, `refs/heads/${branch}:refs/heads/${branch}`);
+  git("push", "--quiet", remote, `refs/heads/${branch}:refs/heads/${branch}`);
 }
 
-function open(id: string, data: ShowData, branch: string): void {
-  const candidate = git("rev-parse", "--verify", "--end-of-options", `${branch}^{commit}`);
+function open(id: string, data: ShowData, revision: string): void {
+  const candidate = git("rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`);
   const head = `${branchPrefix}${id}`;
   const escalation = factoryJson<{ ok?: boolean; mustEscalate?: boolean; reasons?: string[] }>(["escalation-check", candidate]);
   const body = prBody({ id, title: data.ticket.title, status: data.ticket.status, ticketMarkdown: data.markdown, spec: data.spec,
@@ -507,7 +507,7 @@ for (const { id, plan } of plans) {
 for (const { id, data, plan } of plans) {
   if (plan.kind !== "open") continue;
   try {
-    open(id, data, plan.branch);
+    open(id, data, plan.candidate ?? plan.branch);
   } catch (error) {
     outcomes.push({ id, result: "error", detail: (error as Error).message, error: true });
   }

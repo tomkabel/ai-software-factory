@@ -34,7 +34,7 @@ export interface PullRequestState {
 }
 
 export type Plan =
-  | { kind: "open"; branch: string }
+  | { kind: "open"; branch: string; candidate?: string }
   | { kind: "poll"; pr: PullRequestEvent; branch: string }
   | { kind: "skip"; reason: string };
 
@@ -66,7 +66,18 @@ export function planTicket(status: string, events: RunEvent[], personOpens = fal
     return { kind: "poll", branch, pr: { number: pr.number, url: pr.url, branch: pr.branch, head: pr.head } };
   }
 
-  if (personOpens && status === "approved" && lastIndex(events, "human-approval") > buildAt) return { kind: "open", branch };
+  const approvedAt = lastIndex(events, "human-approval");
+  if (personOpens && status === "approved" && approvedAt > buildAt) {
+    // The pull request must show what the person approved, which is not always the build branch's tip.
+    const approved = events[approvedAt]!;
+    if (approved.branch !== branch) {
+      return { kind: "skip", reason: `approved branch ${String(approved.branch)} differs from the latest build's branch ${branch}; approve ${branch} instead` };
+    }
+    if (typeof approved.candidate !== "string" || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(approved.candidate)) {
+      return { kind: "skip", reason: "human approval records no candidate commit" };
+    }
+    return { kind: "open", branch, candidate: approved.candidate };
+  }
 
   // Otherwise a PR is opened only for work that passed inspection and reached the approval gate for
   // its latest build: approver MERGE (status approved) or ESCALATE (status needs-human).

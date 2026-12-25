@@ -24,6 +24,15 @@ test("opens a PR only for work that reached the approval gate on its latest buil
   assert.match((planTicket("approved", []) as { reason: string }).reason, /no build/);
 });
 
+test("a person's approval opens the PR at the candidate they approved, on the branch of the latest build", () => {
+  const approved: RunEvent = { at, stage: "human-approval", branch: "build-1", candidate: head, reason: "looks good" };
+  assert.deepEqual(planTicket("approved", [build, approved], true), { kind: "open", branch: "build-1", candidate: head });
+  // Without the person-opens rule an approval is not enough: the approver must have passed the work.
+  assert.equal(planTicket("approved", [build, approved], false).kind, "skip");
+  assert.match((planTicket("approved", [build, { ...approved, branch: "build-2" }], true) as { reason: string }).reason, /differs from the latest build/);
+  assert.match((planTicket("approved", [build, { ...approved, candidate: undefined }], true) as { reason: string }).reason, /no candidate commit/);
+});
+
 test("polls an open PR and stops once it is decided", () => {
   const pr: RunEvent = { at, stage: "pr", number: 7, url: "https://x/pull/7", branch: "factory/T-001", head };
   assert.deepEqual(planTicket("approved", [build, pass, merge, pr]),

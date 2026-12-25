@@ -168,7 +168,7 @@ function git(args: string[], opts: { allowFail?: boolean; cwd?: string } = {}): 
   try {
     const out = execFileSync("git", ["-c", "core.fsmonitor=false", ...args], {
       cwd: opts.cwd ?? ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-      env: { ...gitEnv, ...operationEnvironment, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" },
+      env: { ...gitEnv, ...operationEnvironment, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" },
     });
     return { ok: true, out: out.trimEnd() };
   } catch (err) {
@@ -209,9 +209,14 @@ function publishProjections(message: string, paths: Set<string>): void {
 // ---------- commands ----------
 
 /** A build starts from the local default branch, so what it has and the remote lacks would end up in the pull request. */
-function unpublishedDefault(): string[] {
+function unpublishedDefault(refresh: boolean): string[] {
   const main = config.defaultBranch;
   const remote = config.pullRequests!.remote;
+  // The remote-tracking ref is only as current as its last fetch, so a check that must judge the remote fetches first.
+  if (refresh) {
+    const fetched = git(["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${main}:refs/remotes/${remote}/${main}`], { allowFail: true });
+    if (!fetched.ok) return [`cannot fetch ${main} from ${remote}; check the remote and run preflight again`];
+  }
   const counts = git(["rev-list", "--left-right", "--count", `refs/heads/${main}...refs/remotes/${remote}/${main}`], { allowFail: true });
   if (!counts.ok) return [`cannot compare ${main} with ${remote}/${main}; run git fetch ${remote}`];
   const [ahead, behind] = counts.out.split("\t").map(Number);
@@ -221,6 +226,19 @@ function unpublishedDefault(): string[] {
   ];
 }
 
+/** The policy this run loads must be the default branch's, byte for byte: a diff misses files git does not track. */
+function policyMatchesDefault(): boolean {
+  let committed: string;
+  try {
+    committed = execFileSync("git", ["-c", "core.fsmonitor=false", "show", `refs/heads/${config.defaultBranch}:factory/config.json`], {
+      cwd: CODE, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...gitEnv, GIT_TERMINAL_PROMPT: "0" },
+    });
+  } catch {
+    return false;
+  }
+  return readFileSync(join(CODE, "factory/config.json"), "utf8") === committed;
+}
+
 function preflight(): void {
   const problems: string[] = [];
   if (context.checkoutRoot !== CODE) problems.push(`run preflight from the ${config.ledger ? "main" : "coordinator"} checkout at ${CODE}`);
@@ -228,7 +246,7 @@ function preflight(): void {
   if (branch !== config.defaultBranch) problems.push(`main checkout is on '${branch}', expected '${config.defaultBranch}'`);
   const dirty = dirtyOutsideFactory();
   if (dirty.length) problems.push(`uncommitted changes${config.ledger ? "" : " outside factory/"}: ${dirty.join(", ")}`);
-  if (config.ledger) problems.push(...unpublishedDefault());
+  if (config.ledger) problems.push(...unpublishedDefault(!dryRun));
   if (existsSync(join(CODE, "package.json")) && !existsSync(join(CODE, "node_modules")))
     problems.push(`dependencies missing, run: ${config.commands.setup}`);
   const ignore = existsSync(join(CODE, ".gitignore")) ? readFileSync(join(CODE, ".gitignore"), "utf8") : "";
@@ -1123,8 +1141,7 @@ function dispatch(): void {
       throw new FactoryError(`writes must run from the coordinator checkout at ${writers.join(" or ")}`, 3);
     }
     // Policy and code are in the person's checkout, which may be on any branch: only the default branch's policy counts.
-    if (config.ledger && !git(["diff", "--quiet", `refs/heads/${config.defaultBranch}`, "--", "factory/config.json"],
-      { cwd: CODE, allowFail: true }).ok) {
+    if (config.ledger && !policyMatchesDefault()) {
       throw new FactoryError(`${effective.path} differs from the one on ${config.defaultBranch}; writes use only that policy`, 3);
     }
     if (pending.length) throw new FactoryError("reconcile pending state in the coordinator before writing", 3);
@@ -1245,7 +1262,7 @@ function dispatch(): void {
       else guardedWrite(() => recordMerge(rest[0], rest[1], rest[2]), values, `factory: ${rest[0]} merged`);
       break;
     case "ledger-init":
-      if (dryRun) preview(command, { ...planLedger(context.checkoutRoot, context.commonDir, config, values.path) });
+      if (dryRun) preview(command, { ...planLedger(context.checkoutRoot, context.commonDir, config, values.path, false) });
       else output({ ledger: initLedger(context.checkoutRoot, context.commonDir, config, values.path) });
       break;
     case "commit-ledger":

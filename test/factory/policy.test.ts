@@ -114,6 +114,8 @@ test("policy validation rejects malformed fields and accepts only ignored coordi
     [{ ledger: { branch: "factory-ledger" } }, /ledger needs pullRequests/],
     [{ pullRequests: { remote: "origin", branchPrefix: "factory/" }, ledger: { branch: "main" } }, /ledger.branch must differ from defaultBranch/],
     [{ pullRequests: { remote: "origin", branchPrefix: "factory/", autoMerge: true } }, /pullRequests.autoMerge is not supported/],
+    [{ pullRequests: { remote: "origin", branchPrefix: "factory/" }, ledger: { branch: "factory" } }, /collides with the pull request branches/],
+    [{ pullRequests: { remote: "origin", branchPrefix: "factory/" }, ledger: { branch: "factory/T-002" } }, /collides with the pull request branches/],
   ] as const) {
     repo.write(path, baseline);
     editPolicy(repo, patch);
