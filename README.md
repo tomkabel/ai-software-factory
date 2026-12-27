@@ -478,25 +478,28 @@ project's language, because the CLI and the hooks use them.
 
 ### 2. Install the plugin
 
-From the root of your repository:
+Open Claude Code at the root of your repository and run these one at a time:
 
-```bash
-claude plugin marketplace add tomkabel/ai-software-factory --scope project
-claude plugin install factory@ai-software-factory --scope project
+```text
+/plugin marketplace add tomkabel/ai-software-factory
+/plugin install factory@ai-software-factory
 ```
 
-`--scope project` records both in your repository's `.claude/settings.json`,
-so the plugin is enabled only in this repository. Its hooks don't run in your
-other projects. Commit that file and teammates see the same setup. Each of
-them still runs the `install` line once, because Claude Code doesn't download
-a plugin just because the project settings enable it.
+When the install panel opens, choose **Install for all collaborators on this
+repository (project scope)**.
+
+Project scope enables the plugin in your repository's `.claude/settings.json`,
+so its hooks don't run in your other projects. Commit that file and teammates
+see the same setup. Each of them still runs both lines once, because the
+marketplace is registered per user and Claude Code doesn't download a plugin
+just because the project settings enable it.
 
 To pin a version, add a git ref to the source:
 `tomkabel/ai-software-factory#<tag or commit>`.
 
 Third-party plugins don't update on their own. To pick up a newer version,
-run `claude plugin marketplace update ai-software-factory`, then
-`claude plugin update factory@ai-software-factory`, and restart Claude Code.
+run `/plugin marketplace update ai-software-factory`, then update `factory` from
+the **Installed** tab of `/plugin`, and run `/reload-plugins`.
 Updates change the agents, skills and hooks, never your `factory/` folder or
 config.
 
@@ -591,7 +594,7 @@ Most tuning needs no change to the plugin: commands, edit checks, escalation
 rules and limits live in `factory/config.json`, and the rules every agent
 follows live in your `CLAUDE.md`. When you need to change an agent, a skill
 or a hook itself, fork this repository, edit `plugins/factory/`, and install
-from your fork instead (`claude plugin marketplace add <you>/ai-software-factory --scope project`).
+from your fork instead (`/plugin marketplace add <you>/ai-software-factory`).
 While you work on it, `claude --plugin-dir path/to/plugins/factory` loads
 your copy for one session without installing it.
 
@@ -686,7 +689,7 @@ If you interrupt `factory merge` with Ctrl-C, the coordinator operation stays ac
 
 | Path | What it is |
 | --- | --- |
-| `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace, so `claude plugin marketplace add tomkabel/ai-software-factory` works |
+| `.claude-plugin/marketplace.json` | Makes this repository a plugin marketplace, so `/plugin marketplace add tomkabel/ai-software-factory` works |
 | `plugins/factory/` | The factory plugin |
 | `plugins/factory/agents/` | The four stations: `spec-writer`, `builder`, `evaluator`, `approver` |
 | `plugins/factory/skills/` | `/factory:run` (the line supervisor), `board`, `approve`, `reject`, `add`, and `init`, which sets up a new repository |

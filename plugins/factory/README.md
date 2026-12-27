@@ -10,14 +10,17 @@ The full guide is the [repository README](../../README.md).
 
 ## Install
 
-From the root of your repository:
+Open Claude Code at the root of your repository and run these one at a time:
 
-```bash
-claude plugin marketplace add tomkabel/ai-software-factory --scope project
-claude plugin install factory@ai-software-factory --scope project
+```text
+/plugin marketplace add tomkabel/ai-software-factory
+/plugin install factory@ai-software-factory
 ```
 
-Then, in Claude Code, run `/factory:init`.
+When the install panel opens, choose **Install for all collaborators on this
+repository (project scope)**.
+
+Then run `/factory:init`.
 
 ## What's inside
 
