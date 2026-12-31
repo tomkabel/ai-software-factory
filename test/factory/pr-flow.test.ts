@@ -98,3 +98,11 @@ test("the PR body carries the request, spec, verdicts, escalation rules and the 
   }
   assert.ok(!body.includes("## Out of scope"));
 });
+
+test("the PR body shows the evaluator's notes on one line, and no notes line for runs without them", () => {
+  const input = { id: "T-009", title: "Do it", status: "approved", ticketMarkdown: "## Request\n\nx\n",
+    spec: null, escalation: null, candidate: head };
+  const noted = prBody({ ...input, events: [build, { ...pass, notes: "1. Empty reply: handled.\n2. Late reply: already broken on main." }, merge] });
+  assert.ok(noted.includes("- Evaluator notes: 1. Empty reply: handled. 2. Late reply: already broken on main.\n"));
+  assert.ok(!prBody({ ...input, events: [build, pass, merge] }).includes("Evaluator notes"));
+});

@@ -202,6 +202,11 @@ function last(events: RunEvent[], stage: string): RunEvent | undefined {
   return index < 0 ? undefined : events[index];
 }
 
+/** What the evaluator tried and set aside; runs recorded before the field existed have none. */
+export function evaluationNotes(evaluation: RunEvent | undefined): string | undefined {
+  return typeof evaluation?.notes === "string" ? oneLine(evaluation.notes, 3000) || undefined : undefined;
+}
+
 const BODY_LIMIT = 60_000;
 
 /** The PR description: everything a person needs to accept or reject without opening the ledger. */
@@ -228,9 +233,11 @@ export function prBody(input: BodyInput): string {
   ];
   if (goal) parts.push("", "## Goal", "", goal);
   if (criteria) parts.push("", "## Acceptance criteria", "", criteria);
+  const notes = evaluationNotes(evaluation);
   parts.push("", "## Factory verdict", "",
     `- Build rounds: ${builds}`,
     `- Evaluator: ${evaluation ? `${String(evaluation.verdict)}, ${oneLine(String(evaluation.feedback ?? ""), 800)}` : "none"}`,
+    ...(notes ? [`- Evaluator notes: ${notes}`] : []),
     `- Approver: ${approval ? `${String(approval.decision)}, ${oneLine(String(approval.reason ?? ""), 800)}` : "none"}`);
   if (input.escalation?.mustEscalate) {
     parts.push(`- Hard escalation rules: ${input.escalation.reasons.map((reason) => oneLine(reason, 300)).join("; ")}`);

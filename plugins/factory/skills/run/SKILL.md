@@ -136,7 +136,9 @@ evaluator decides whether the environment really stops the ticket.
 Run `set <id> reviewing`, then launch one `factory:evaluator` per built ticket in a
 single message. Prompt: ticket id, worktree path, policy digest, and a
 supervisor-provided scratch directory outside all checkouts for evidence.
-Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL|BLOCKED","feedback":"<short>"}'`
+Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL|BLOCKED","feedback":"<short>","notes":"<notes>"}'`
+Copy `notes` from the evaluator's JSON block without dropping an item: the pull request or the
+stuck-ticket issue shows them to the person who reviews. Leave the field out only if it is missing or empty.
 
 On FAIL:
 - If this ticket has had fewer than `maxRounds` builds, go back to step 4 for
@@ -179,6 +181,11 @@ With `pullRequests` set, "awaiting human merge" means "awaiting the PR decision"
 
 ## Rules of the line
 
+- Write every apostrophe inside a `log` payload as `\u0027`. The payload is a single-quoted shell
+  argument, so a plain apostrophe ends it: the text changes, or part of it runs as a command.
+- When `data.policy.pullRequests` is not set, no pull request or issue shows the evaluator's notes.
+  Print them under the ticket's final line, in addition to the format steps 6 to 8 give, so
+  the person reads them before accepting.
 - You are the only writer of `factory/tickets/` and `factory/runs/`, and only through the CLI.
 - Never edit product code. If something needs fixing, it goes back through a builder.
 - Never skip the evaluator. The builder does not grade its own work.

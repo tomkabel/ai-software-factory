@@ -180,9 +180,11 @@ NOTES: none
 reruns both test commands in the builder's worktree, saves a screenshot to
 `factory/evidence/T-002/after.png` and looks at it. A criterion only counts as
 met if a test actually exercises it or the screenshot shows it.
-Then it tries to break the change in three to five ways and reports what happened.
-A break fails the ticket only if it was reproduced and contradicts the ticket or spec,
-or worked before the change.
+Then it tries to break the change in three to five ways. A break fails the ticket only
+if it was reproduced and either contradicts the ticket or spec, or was caused by the
+change without being asked for. What it tried, and any break it did not count, goes into
+`notes`, which the person who reviews sees in the pull request, in the stuck-ticket issue,
+or at the end of the run when `pullRequests` is not set.
 
 ```json
 {
@@ -194,13 +196,14 @@ or worked before the change.
     { "n": 2, "met": false, "evidence": "no test reads the header count after filtering" },
     { "n": 3, "met": true, "evidence": "after.png shows a labeled search box above the list" }
   ],
-  "feedback": "1. Add an e2e assertion that the header paper count matches the filtered rows."
+  "feedback": "1. Add an e2e assertion that the header paper count matches the filtered rows.",
+  "notes": "1. Searched for '%': 0 rows, no error. 2. Cleared the box after a search: all rows came back."
 }
 ```
 
 A FAIL sends the ticket back to a fresh builder, which merges the previous
 branch and gets the feedback. After `maxRounds` builds (2 by default) the
-ticket goes to a person instead of looping. BLOCKED means the evaluator found no
+ticket goes to a person instead of looping. BLOCKED means the evaluator confirmed no
 defect but could not run a check (a held lock, a missing tool). It goes straight
 to a person, because another build cannot fix the environment.
 
