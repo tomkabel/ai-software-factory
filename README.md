@@ -266,9 +266,10 @@ the PATH as `factory`. In this repo, `npm run factory -- <command>` runs it too:
 | `migrate-ledger --check` | Replay and compare the existing v1 genesis with its frozen v0 source |
 | `migrate-ledger --write --actor <name> --source-revision <sha> --source-digest <sha256:...>` | Publish the one-time v1 snapshot after an explicit dry run; unresolved discrepancies require an exact `--resolution-file` |
 
-`set`, `log`, `human-approve`, `spec-accept` and `kaizen-add` also take their text from
+`set`, `log`, `add`, `human-approve`, `spec-accept` and `kaizen-add` also take their text from
 `--text-file <path>`, or from stdin with `--text-file -`. The skills use stdin for
-everything an agent wrote, so the shell never interprets it.
+everything an agent wrote, so the shell never interprets it. For `add` without `--title`,
+the first line is the title.
 
 Only the factory skills write to the ledger, and only through this CLI. `set`,
 free-form `log` and `commit-ledger` are transitional commands kept until the

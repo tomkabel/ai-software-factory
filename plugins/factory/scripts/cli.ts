@@ -35,7 +35,7 @@
 //                                   (separate entry point: scripts/pr-sync.ts, ADR 007)
 //
 //   Read commands accept --json (contract version 1: { contractVersion, data, warnings }).
-//   set, log, human-approve, spec-accept and kaizen-add take their text from --text-file <f> too, or from stdin with `-`,
+//   set, log, add, human-approve, spec-accept and kaizen-add take their text from --text-file <f> too, or from stdin with `-`,
 //   so the shell never reads it.
 //   --dry-run prints the intended write and writes nothing.
 //
@@ -388,9 +388,9 @@ function log(id: string, stage: string, json?: string): void {
 /** Exports what a candidate started from, so an inspector can run the same probe with and without the change. */
 function baseline(revision: string, directory: string): void {
   if (revision.startsWith("-")) usage("baseline expects a branch or commit");
-  // Relative to the caller: an evaluator runs this from the worktree it inspects, where HEAD is the candidate.
-  const cwd = process.cwd();
-  const target = resolve(cwd, directory);
+  // The caller's checkout, or the one --root names: for an evaluator that is the worktree, where HEAD is the candidate.
+  const cwd = context.checkoutRoot;
+  const target = resolve(directory);
   const candidate = git(["rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`], { cwd, allowFail: true });
   if (!candidate.ok) fail(`unknown revision ${revision}`);
   const base = git(["merge-base", `refs/heads/${config.defaultBranch}`, candidate.out], { cwd, allowFail: true });
@@ -398,17 +398,18 @@ function baseline(revision: string, directory: string): void {
   if (existsSync(target)) usage(`baseline needs a directory that does not exist yet: ${target}`);
   const parent = resolve(target, "..");
   if (!existsSync(parent)) usage(`baseline needs an existing parent directory: ${parent}`);
-  const checkout = git(["rev-parse", "--show-toplevel"], { cwd: parent, allowFail: true });
-  if (checkout.ok) usage(`baseline must be outside every checkout, not in ${checkout.out}`);
+  const repository = git(["rev-parse", "--absolute-git-dir"], { cwd: parent, allowFail: true });
+  if (repository.ok) usage(`baseline must be outside every checkout and Git directory; ${parent} belongs to ${repository.out}`);
   const data = { commit: base.out, defaultBranch: config.defaultBranch, path: target, setup: config.commands.setup };
   if (dryRun) return preview("baseline", data);
   mkdirSync(target);
   const index = `${target}.${randomUUID()}.index`;
   try {
-    // A private index keeps the checkout's own index and files untouched.
-    const env = { GIT_INDEX_FILE: index };
-    git(["read-tree", base.out], { cwd, env });
-    git(["checkout-index", "--all", `--prefix=${target}/`], { cwd: git(["rev-parse", "--show-toplevel"], { cwd }).out, env });
+    // A private index leaves the checkout alone, and the target as work tree keeps the candidate's
+    // .gitattributes and hooks out of the export: only the base commit decides what the files contain.
+    const env = { GIT_DIR: git(["rev-parse", "--absolute-git-dir"], { cwd }).out, GIT_WORK_TREE: target, GIT_INDEX_FILE: index };
+    git(["-c", "core.hooksPath=/dev/null", "read-tree", base.out], { cwd: target, env });
+    git(["-c", "core.hooksPath=/dev/null", "checkout-index", "--all"], { cwd: target, env });
   } catch (error) {
     rmSync(target, { recursive: true, force: true });
     throw error;
@@ -1040,8 +1041,8 @@ function isCancellation(error: unknown): boolean {
 // ---------- dispatch ----------
 
 /** Where each command takes its free text; --text-file fills the same place without a shell in between. */
-const TEXT_ARGUMENT: Record<string, "content" | "item" | number> = {
-  "spec-accept": "content", "kaizen-add": "item", set: 2, log: 2, "human-approve": 2,
+const TEXT_ARGUMENT: Record<string, "content" | "item" | "body" | number> = {
+  "spec-accept": "content", "kaizen-add": "item", add: "body", set: 2, log: 2, "human-approve": 2,
 };
 
 function readTextFile(path: string): string {
@@ -1087,11 +1088,18 @@ function dispatch(): void {
     const place = TEXT_ARGUMENT[command];
     if (place === undefined) usage(`--text-file is only supported by ${Object.keys(TEXT_ARGUMENT).join(", ")}`);
     if (typeof place === "string" ? values[place] !== undefined : rest.length > place) usage("provide the text or --text-file, not both");
+    if (place === "body" && values["body-file"] !== undefined) usage("provide --body-file or --text-file, not both");
     if (typeof place === "number" && rest.length < place) usage(`wrong number of arguments for ${command}; use --help`);
     const text = readTextFile(values["text-file"]);
     // A spec keeps its final newline; everything else is a value, not a file.
     if (place === "content") values.content = text;
     else if (place === "item") values.item = text.trimEnd();
+    else if (place === "body" && values.title === undefined) {
+      // Like a commit message: the first line is the title, the rest the request.
+      const [title, ...body] = text.trim().split("\n");
+      values.title = title!.trim();
+      values.body = body.join("\n").trim();
+    } else if (place === "body") values.body = text;
     else rest.push(text.trimEnd());
   }
   if (command !== "coordinator-register" && ["re-register", "reconciled-head"].some((key) => Object.hasOwn(values, key))) {

@@ -42,8 +42,9 @@ cause; do not restate the rejection reason as the kaizen item.
    were published.
 
 Pass the reason and the improvement on stdin with a quoted heredoc
-(`--text-file - <<'FACTORY_TEXT'`, the text, then `FACTORY_TEXT`), never as a shell
-argument: a quote, a backtick or `$(...)` in them would change the text or run as a command. Never run
+(`--text-file - <<'<end>'`, the text, then a line with only `<end>`), never as a shell
+argument. `<end>` is `TEXT_` and eight random letters and digits that you make up for each
+call, so the text cannot close the heredoc. In a shell argument a quote, a backtick or `$(...)` would change the text or run as a command. Never run
 `operation-begin` or `operation-resume`. If any command fails, stop, report the
 failed command and its diagnostic, and leave recovery to the coordinator owner.
 If step 4 succeeded and step 5 failed, say so: the ticket is rejected without a

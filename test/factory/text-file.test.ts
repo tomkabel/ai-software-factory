@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -78,6 +78,8 @@ test("--text-file refuses a second source, other commands, and unreadable, empty
     [["set", "T-002", "needs-human", "note", "--text-file", "-"], "x", /not both/],
     [["spec-accept", "T-002", "--content", spec, "--text-file", "-", "--dry-run"], spec, /not both/],
     [["show", "T-002", "--text-file", "-"], "x", /only supported by/],
+    [["add", "--title", "t", "--body", "b", "--text-file", "-"], "x", /not both/],
+    [["add", "--title", "t", "--body-file", "b", "--text-file", "-"], "x", /not both/],
     [["set", "T-002", "--text-file", "-"], "needs-human", /wrong number of arguments/],
     [["set", "T-002", "needs-human", "--text-file", "missing.txt"], "", /cannot read --text-file/],
     [["set", "T-002", "needs-human", "--text-file", "-"], " \n", /empty/],
@@ -88,6 +90,74 @@ test("--text-file refuses a second source, other commands, and unreadable, empty
     assert.match(result.stderr, message);
   }
   assert.ok(!existsSync(join(repo.root, "factory/runs/T-002.json")));
+});
+
+test("add takes a title and body from one text, or only the body when --title is given", (context) => {
+  const repo = fixture(context);
+  const add = (args: string[], input: string): { title: string; body: string } => {
+    const id = ok(repo, ["add", ...args, "--text-file", "-"], { input }).trim();
+    return JSON.parse(ok(repo, ["show", id, "--json"])).data.ticket;
+  };
+  const whole = add([], `Say \`hi\` and it's $5\n\n${hostile}\nsecond line\n`);
+  assert.equal(whole.title, "Say `hi` and it's $5");
+  assert.ok(whole.body.includes(`${hostile}\nsecond line`));
+  const titled = add(["--title", "Given"], `${hostile}\n`);
+  assert.equal(titled.title, "Given");
+  assert.ok(titled.body.includes(hostile));
+});
+
+test("human-approve records a reason from stdin", (context) => {
+  const repo = fixture(context);
+  repo.git("branch", "candidate");
+  ok(repo, ["set", "T-002", "needs-human", "why"]);
+  ok(repo, ["human-approve", "T-002", "candidate", "--text-file", "-"], { input: hostile });
+  assert.equal(events(repo).at(-1)!.reason, hostile);
+});
+
+test("no skill or agent puts a text placeholder inside a quoted shell argument of factory", () => {
+  const files = ["skills", "agents"].flatMap((dir) => readdirSync(join(plugin, dir), { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".md")).map((name) => join(plugin, dir, name)));
+  assert.ok(files.length > 5);
+  const unsafe = /(?:factory |`)(?:add|set|log|human-approve|spec-accept|kaizen-add)\b[^`\n]*(?:"[<.]|'\{)/;
+  assert.match('run `set <id> needs-human "<why>"`', unsafe);
+  assert.match("`factory log <id> build '{\"round\":1}'`", unsafe);
+  for (const file of files) {
+    for (const line of readFileSync(file, "utf8").split("\n")) assert.doesNotMatch(line, unsafe, file);
+  }
+});
+
+test("baseline ignores the candidate's attributes and hooks, and applies the base commit's", (context) => {
+  const repo = fixture(context);
+  const scratch = mkdtempSync(join(tmpdir(), "factory-baseline-"));
+  context.after(() => rmSync(scratch, { recursive: true, force: true }));
+  repo.write(".gitattributes", "*.crlf text eol=crlf\n");
+  repo.write("a.crlf", "a\n");
+  repo.write("sub/b.txt", "b\n");
+  repo.git("add", ".gitattributes", "a.crlf", "sub/b.txt");
+  repo.git("commit", "-qm", "attributes");
+  const started = repo.git("rev-parse", "HEAD");
+  const worktree = join(repo.root, ".claude/worktrees/w");
+  repo.git("worktree", "add", "-q", "-b", "build", worktree);
+  repo.write(".claude/worktrees/w/.gitattributes", "*.txt text eol=crlf\n*.crlf -text\n");
+  repo.git("-C", worktree, "commit", "-qam", "change attributes");
+  repo.write(".claude/worktrees/w/sub/.gitattributes", "*.txt text eol=crlf\n");
+  repo.write(".claude/worktrees/w/hooks/post-index-change", `#!/bin/sh\ntouch "${scratch}/hook-ran"\n`);
+  chmodSync(join(worktree, "hooks/post-index-change"), 0o755);
+  repo.git("config", "core.hooksPath", "hooks");
+  repo.write("later.txt", "main moved on\n");
+  repo.git("add", "later.txt");
+  repo.git("commit", "-qm", "later");
+
+  const target = join(scratch, "baseline");
+  // From the main checkout: --root, not the current directory, says what HEAD is.
+  rmSync(join(scratch, "hook-ran"), { force: true });
+  const { data } = JSON.parse(ok(repo, ["baseline", "HEAD", target, "--root", worktree, "--json"]));
+  assert.equal(data.commit, started);
+  assert.equal(readFileSync(join(target, "sub/b.txt"), "utf8"), "b\n");
+  assert.equal(readFileSync(join(target, "a.crlf"), "utf8"), "a\r\n");
+  assert.ok(!existsSync(join(target, "later.txt")));
+  assert.ok(!existsSync(join(scratch, "hook-ran")));
+  assert.deepEqual(readdirSync(scratch), ["baseline"]);
 });
 
 test("baseline exports where a worktree's change started, and leaves the worktree alone", (context) => {
@@ -123,6 +193,7 @@ test("baseline exports where a worktree's change started, and leaves the worktre
   for (const [args, status, message] of [
     [["HEAD", target], 2, /does not exist yet/],
     [["HEAD", join(repo.root, "inside")], 2, /outside every checkout/],
+    [["HEAD", join(repo.root, ".git/refs/heads/inside")], 2, /outside every checkout/],
     [["HEAD", join(scratch, "no/parent")], 2, /existing parent/],
     [["nope", join(scratch, "other")], 1, /unknown revision/],
   ] as const) {
