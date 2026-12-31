@@ -21,7 +21,10 @@ First run `factory config --json`; require `contractVersion: 1` and pass
    and stop. When `data.policy.supervisedCanary.enabled === true` (ADR 006), also
    accept `approved`.
 2. Run `factory preflight --json`. If it fails, print the problems and stop.
-3. Run `factory human-approve <id> <branch> "<reason reviewed by the person>"`.
+3. Run `factory human-approve <id> <branch> --text-file - <<'<end>'`, then the reason the
+   person reviewed, then a line with only `<end>`: `TEXT_` and eight random letters and
+   digits that you make up for this call. Never put the reason in a shell argument: a quote
+   or `$(...)` in it would change it or run as a command.
    This records the exact candidate commit and policy digest. If the branch
    changes, repeat the review and approval before merging.
    With `data.policy.ledger` set (ADR 010), stop here and tell the user that `factory pr-sync`

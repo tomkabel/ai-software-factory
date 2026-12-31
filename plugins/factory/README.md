@@ -68,7 +68,7 @@ session. Both edit and builder hooks inherit the pin. Other clients can pass
 the effective policy invalidates that pin; start a new session rather than
 switching policy mid-run. Hooks fail closed if they cannot resolve policy.
 
-`config`, `preflight`, `board`, `next`, `show`, `escalation-check` and `report`
+`config`, `preflight`, `board`, `next`, `show`, `baseline`, `escalation-check` and `report`
 accept `--json` and emit one `{ "contractVersion": 1, "data": ..., "warnings": [] }`
 object. Diagnostics use stderr. Exit codes: 2 usage, 1 operational failure,
 3 conflict (including identity or policy drift), 4 failed checks, 130 cancelled.
@@ -92,6 +92,16 @@ remotes, or writes records. A write command previews its intent without
 asserting that it can succeed. Existing merge or recovery markers and legacy
 locks are reported, not removed. `listen-issues.sh --dry-run` stops after
 local preflight and does not need `gh` or `claude`.
+
+`baseline <commit> <dir>` writes the files of the merge base of `<commit>` and the default
+branch into `<dir>`, which must not exist yet and must be outside every checkout. The commit is
+resolved in the current checkout or the one `--root` names. Files come out as the base commit
+defines them, whatever `.gitattributes` the candidate has. It takes no coordinator lock, so
+the evaluator runs it from the worktree it inspects. It does not install dependencies: `data.setup` is the configured command.
+
+`set`, `log`, `add`, `human-approve`, `spec-accept` and `kaizen-add` accept `--text-file <path>`
+in place of their text argument, and `-` reads stdin. Only a spec keeps its final newline.
+`add` without `--title` takes the first line as the title and the rest as the body.
 
 `escalation-check` and `merge` use the same NUL-safe Git inspection. Merge
 recomputes the policy against the current default branch immediately before

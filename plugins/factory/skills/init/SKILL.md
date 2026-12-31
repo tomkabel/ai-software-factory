@@ -129,7 +129,8 @@ here instead), then:
 
 If `factory/tickets/` has no tickets, ask the user for three to five small,
 well specified tasks and file each with
-`factory add --title "..." --body "..."`. Good starters are chores and small
+`factory add --text-file -`, giving the title, an empty line and the details as a heredoc the
+way `/factory:add` does. Good starters are chores and small
 features that describe behavior a user can see and say what done looks like.
 Leave design and taste work out of the factory.
 

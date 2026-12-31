@@ -17,7 +17,7 @@ agent can check without asking you.
    `Needs human` section to signal whether it can proceed. Return bare Markdown
    without a code fence or commentary; do not create a draft file or publish it.
    The supervisor accepts the exact returned content with
-   `factory spec-accept <id> --content "<draft>"` and a current coordinator
+   `factory spec-accept <id> --text-file -` and a current coordinator
    operation token before changing ticket state.
 
 ## Template

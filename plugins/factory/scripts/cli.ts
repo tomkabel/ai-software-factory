@@ -10,6 +10,7 @@
 //   board                           show every ticket grouped by status
 //   next [n]                        JSON list of up to n tickets ready to start
 //   show <id>                       print a ticket, its spec, and its run record
+//   baseline <commit> <dir>           export the commit where <commit> left the default branch into a new directory
 //   spec-accept <id> --content <md> publish a validated spec under an active operation
 //   kaizen-add <id> --item <text>   append one rejection improvement under an active operation
 //   coordinator-release --target-root <checkout> release authority to another clone
@@ -34,11 +35,13 @@
 //                                   (separate entry point: scripts/pr-sync.ts, ADR 007)
 //
 //   Read commands accept --json (contract version 1: { contractVersion, data, warnings }).
+//   set, log, add, human-approve, spec-accept and kaizen-add take their text from --text-file <f> too, or from stdin with `-`,
+//   so the shell never reads it.
 //   --dry-run prints the intended write and writes nothing.
 //
 import { randomUUID } from "node:crypto";
 import { execFileSync, execSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { FactoryError, gitEnv, loadPolicy, reconciliation, resolveContext, type Policy } from "./policy.ts";
@@ -77,7 +80,7 @@ let publication: { paths: Set<string>; messages: Array<() => void> } | undefined
 let operationEnvironment: NodeJS.ProcessEnv = {};
 
 const TERMINAL: Status[] = ["merged", "rejected"];
-const READS = ["config", "preflight", "board", "next", "show", "escalation-check", "report", "coordinator-status"];
+const READS = ["config", "preflight", "board", "next", "show", "escalation-check", "report", "coordinator-status", "baseline"];
 const WRITES = ["set", "add", "log", "human-approve", "merge", "record-merge", "commit-ledger", "spec-accept", "kaizen-add", "migrate-ledger", "ledger-init", "coordinator-register",
   "coordinator-release", "coordinator-accept",
   "operation-begin", "operation-exec", "operation-handoff", "operation-resume", "operation-cancel", "operation-finish",
@@ -164,11 +167,11 @@ function appendEvent(t: Ticket, stage: string, data: Record<string, unknown>, ru
 
 // ---------- git helpers ----------
 
-function git(args: string[], opts: { allowFail?: boolean; cwd?: string } = {}): { ok: boolean; out: string } {
+function git(args: string[], opts: { allowFail?: boolean; cwd?: string; env?: NodeJS.ProcessEnv } = {}): { ok: boolean; out: string } {
   try {
     const out = execFileSync("git", ["-c", "core.fsmonitor=false", ...args], {
       cwd: opts.cwd ?? ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-      env: { ...gitEnv, ...operationEnvironment, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" },
+      env: { ...gitEnv, ...operationEnvironment, GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", ...opts.env },
     });
     return { ok: true, out: out.trimEnd() };
   } catch (err) {
@@ -380,6 +383,40 @@ function log(id: string, stage: string, json?: string): void {
   if (dryRun) return preview("log", { id, stage, payload: data });
   appendEvent(ticket, stage, data, run);
   writeResult(() => console.log(`${id}: logged ${stage}`));
+}
+
+/** Exports what a candidate started from, so an inspector can run the same probe with and without the change. */
+function baseline(revision: string, directory: string): void {
+  if (revision.startsWith("-")) usage("baseline expects a branch or commit");
+  // The caller's checkout, or the one --root names: for an evaluator that is the worktree, where HEAD is the candidate.
+  const cwd = context.checkoutRoot;
+  const target = resolve(directory);
+  const candidate = git(["rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`], { cwd, allowFail: true });
+  if (!candidate.ok) fail(`unknown revision ${revision}`);
+  const base = git(["merge-base", `refs/heads/${config.defaultBranch}`, candidate.out], { cwd, allowFail: true });
+  if (!base.ok) fail(`${revision} shares no commit with ${config.defaultBranch}`);
+  if (existsSync(target)) usage(`baseline needs a directory that does not exist yet: ${target}`);
+  const parent = resolve(target, "..");
+  if (!existsSync(parent)) usage(`baseline needs an existing parent directory: ${parent}`);
+  const repository = git(["rev-parse", "--absolute-git-dir"], { cwd: parent, allowFail: true });
+  if (repository.ok) usage(`baseline must be outside every checkout and Git directory; ${parent} belongs to ${repository.out}`);
+  const data = { commit: base.out, defaultBranch: config.defaultBranch, path: target, setup: config.commands.setup };
+  if (dryRun) return preview("baseline", data);
+  mkdirSync(target);
+  const index = `${target}.${randomUUID()}.index`;
+  try {
+    // A private index leaves the checkout alone, and the target as work tree keeps the candidate's
+    // .gitattributes and hooks out of the export: only the base commit decides what the files contain.
+    const env = { GIT_DIR: git(["rev-parse", "--absolute-git-dir"], { cwd }).out, GIT_WORK_TREE: target, GIT_INDEX_FILE: index };
+    git(["-c", "core.hooksPath=/dev/null", "read-tree", base.out], { cwd: target, env });
+    git(["-c", "core.hooksPath=/dev/null", "checkout-index", "--all"], { cwd: target, env });
+  } catch (error) {
+    rmSync(target, { recursive: true, force: true });
+    throw error;
+  } finally {
+    rmSync(index, { force: true });
+  }
+  output(data);
 }
 
 function escalationCheck(branch: string): void {
@@ -1003,10 +1040,28 @@ function isCancellation(error: unknown): boolean {
 
 // ---------- dispatch ----------
 
+/** Where each command takes its free text; --text-file fills the same place without a shell in between. */
+const TEXT_ARGUMENT: Record<string, "content" | "item" | "body" | number> = {
+  "spec-accept": "content", "kaizen-add": "item", add: "body", set: 2, log: 2, "human-approve": 2,
+};
+
+function readTextFile(path: string): string {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path === "-" ? 0 : resolve(path));
+  } catch (error) {
+    usage(`cannot read --text-file ${path}: ${(error as Error).message}`);
+  }
+  const text = bytes.toString("utf8");
+  if (!bytes.equals(Buffer.from(text)) || text.includes("\0")) usage("--text-file must be NUL-free UTF-8");
+  if (!text.trim()) usage("--text-file is empty");
+  return text;
+}
+
 function dispatch(): void {
   const parsed = parseArgs({ allowPositionals: true, tokens: true, options: {
     ...addOptions, root: { type: "string" }, file: { type: "string" }, "policy-digest": { type: "string" },
-    content: { type: "string" }, item: { type: "string" },
+    content: { type: "string" }, item: { type: "string" }, "text-file": { type: "string" },
     "as-of": { type: "string" },
     actor: { type: "string" }, "resolution-file": { type: "string" }, "source-digest": { type: "string" }, "source-revision": { type: "string" },
     "operation-id": { type: "string" }, generation: { type: "string" }, revision: { type: "string" },
@@ -1029,6 +1084,24 @@ function dispatch(): void {
   }
   if (command !== "spec-accept" && Object.hasOwn(values, "content")) usage("--content is only supported by spec-accept");
   if (command !== "kaizen-add" && Object.hasOwn(values, "item")) usage("--item is only supported by kaizen-add");
+  if (values["text-file"] !== undefined) {
+    const place = TEXT_ARGUMENT[command];
+    if (place === undefined) usage(`--text-file is only supported by ${Object.keys(TEXT_ARGUMENT).join(", ")}`);
+    if (typeof place === "string" ? values[place] !== undefined : rest.length > place) usage("provide the text or --text-file, not both");
+    if (place === "body" && values["body-file"] !== undefined) usage("provide --body-file or --text-file, not both");
+    if (typeof place === "number" && rest.length < place) usage(`wrong number of arguments for ${command}; use --help`);
+    const text = readTextFile(values["text-file"]);
+    // A spec keeps its final newline; everything else is a value, not a file.
+    if (place === "content") values.content = text;
+    else if (place === "item") values.item = text.trimEnd();
+    else if (place === "body" && values.title === undefined) {
+      // Like a commit message: the first line is the title, the rest the request.
+      const [title, ...body] = text.trim().split("\n");
+      values.title = title!.trim();
+      values.body = body.join("\n").trim();
+    } else if (place === "body") values.body = text;
+    else rest.push(text.trimEnd());
+  }
   if (command !== "coordinator-register" && ["re-register", "reconciled-head"].some((key) => Object.hasOwn(values, key))) {
     usage("--re-register and --reconciled-head are only supported by coordinator-register");
   }
@@ -1095,7 +1168,7 @@ function dispatch(): void {
     || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(values.revision))) {
     usage(`${command} requires --operation-id, --generation, and a full --revision`);
   }
-  const minimum = ({ show: 1, "escalation-check": 1, set: 2, log: 2, "human-approve": 3, merge: 2, "record-merge": 3, "operation-exec": 1,
+  const minimum = ({ show: 1, "escalation-check": 1, baseline: 2, set: 2, log: 2, "human-approve": 3, merge: 2, "record-merge": 3, "operation-exec": 1,
     "spec-accept": 1, "kaizen-add": 1 } as Record<string, number>)[command] ?? 0;
   const maximum = ({ next: 1, log: 3, set: Infinity, "commit-ledger": Infinity, "operation-exec": Infinity } as Record<string, number>)[command] ?? minimum;
   if (rest.length < minimum || rest.length > maximum) usage(`wrong number of arguments for ${command}; use --help`);
@@ -1249,6 +1322,9 @@ function dispatch(): void {
     case "human-approve":
       if (dryRun) humanApprove(rest[0], rest[1], rest[2]);
       else guardedWrite(() => humanApprove(rest[0], rest[1], rest[2]), values);
+      break;
+    case "baseline":
+      baseline(rest[0], rest[1]);
       break;
     case "escalation-check":
       escalationCheck(rest[0]);
