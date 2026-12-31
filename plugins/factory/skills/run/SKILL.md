@@ -136,7 +136,9 @@ evaluator decides whether the environment really stops the ticket.
 Run `set <id> reviewing`, then launch one `factory:evaluator` per built ticket in a
 single message. Prompt: ticket id, worktree path, policy digest, and a
 supervisor-provided scratch directory outside all checkouts for evidence.
-Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL|BLOCKED","feedback":"<short>"}'`
+Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL|BLOCKED","feedback":"<short>","notes":"<the evaluator's notes>"}'`
+Copy `notes` from the evaluator's JSON block without dropping an item: the pull request shows
+them to the person who reviews. Leave the field out only if the evaluator returned none.
 
 On FAIL:
 - If this ticket has had fewer than `maxRounds` builds, go back to step 4 for

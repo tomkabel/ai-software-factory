@@ -1,7 +1,7 @@
 // ADR 007 amendment: tickets that wait on a person without a pull request, or that stopped
 // moving, get a GitHub issue. Pure decisions only; `pr-sync.ts` runs `gh` around them.
 import { createHash } from "node:crypto";
-import { oneLine, type Plan, type PullRequestComment, type RunEvent } from "./pr-flow.ts";
+import { evaluationNotes, oneLine, type Plan, type PullRequestComment, type RunEvent } from "./pr-flow.ts";
 
 export const STUCK_LABEL = "factory:stuck";
 export const DEFAULT_STALE_MINUTES = 120;
@@ -15,6 +15,7 @@ export interface Stuck {
   signature: string;
   branch?: string;
   feedback?: string;
+  notes?: string;
 }
 
 function last(events: RunEvent[], predicate: (event: RunEvent) => boolean): RunEvent | undefined {
@@ -33,7 +34,8 @@ export function stuckState(id: string, status: string, events: RunEvent[], plan:
   const branch = typeof build?.branch === "string" ? build.branch : undefined;
   const evaluation = last(events, (event) => event.stage === "evaluate");
   const feedback = evaluation ? oneLine(`${String(evaluation.verdict)}: ${String(evaluation.feedback ?? "")}`, 1500) : undefined;
-  const extra = { ...(branch ? { branch } : {}), ...(feedback ? { feedback } : {}) };
+  const notes = evaluationNotes(evaluation);
+  const extra = { ...(branch ? { branch } : {}), ...(feedback ? { feedback } : {}), ...(notes ? { notes } : {}) };
   const lastEvent = events.at(-1);
 
   if (status === "needs-human" || status === "approved") {
@@ -104,6 +106,7 @@ export function issueBody(input: IssueInput): string {
   ];
   if (stuck.branch) lines.push(`**Last build branch:** \`${stuck.branch}\``);
   if (stuck.feedback) lines.push(`**Last evaluation:** ${stuck.feedback}`);
+  if (stuck.notes) lines.push(`**Evaluator notes:** ${stuck.notes}`);
   lines.push("", "## What you can do", "");
   if (stuck.kind === "stale") {
     lines.push("- **The run died?** Retry it: `factory set " + id + " ready \"retry after a dead run\"`, then start a run for " + id + ".");

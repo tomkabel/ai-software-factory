@@ -42,7 +42,10 @@ choosing a factory state path.
    a failed, empty, malformed or late reply; a call that throws; input in another form;
    a second use after the first; a caller the diff did not touch. Run each one, with a
    throwaway probe in the scratch directory where the existing tests do not cover it.
-   Before the JSON block, list each attempt on one line: what you tried and what happened.
+   If a probe reproduces a break that the ticket and spec do not cover, run the same probe
+   on the default branch to learn whether the change caused it. Export that branch into the
+   scratch directory (`git archive <default branch>`); do not switch any checkout.
+   Record every attempt in `notes`: what you tried and what happened.
 
 ## Output
 
@@ -56,7 +59,8 @@ End with exactly one JSON block:
   "criteria": [
     { "n": 1, "met": true, "evidence": "<what you saw>" }
   ],
-  "feedback": "<for FAIL: numbered, specific fixes the next builder can act on. For BLOCKED: what could not run, the exact error, and what a person must fix. For PASS: 'all criteria met'>"
+  "feedback": "<for FAIL: numbered, specific fixes the next builder can act on. For BLOCKED: what could not run, the exact error, and what a person must fix. For PASS: 'all criteria met'>",
+  "notes": "<numbered, one short sentence each: every step 6 attempt and its result, then any break you did not count as a FAIL, and why>"
 }
 ```
 
@@ -64,13 +68,20 @@ End with exactly one JSON block:
 
 - PASS only if both checks pass and every criterion is met.
 - FAIL means the work is wrong or its tests do not prove a criterion: another build can
-  fix it. BLOCKED means you found no defect, but the environment kept you from
+  fix it. BLOCKED means you confirmed no defect, but the environment kept you from
   collecting the evidence: another build cannot fix it. If you found any defect, FAIL.
-- A break from step 6 is a FAIL only if you reproduced it and it either contradicts the
-  ticket or spec, or worked on the default branch and no longer does. Give the file and
-  line, the input, and expected against actual. A break you only suspect, one the default
-  branch already has, or one listed under "Out of scope" is not a FAIL: put it above the
-  JSON block for the person who reviews.
+- Judge each break from step 6 by the first rule that fits:
+  1. You only suspect it and did not reproduce it: not a FAIL.
+  2. It contradicts an acceptance criterion, or a requirement in the ticket or spec: FAIL,
+     even if the default branch has it too or "Out of scope" mentions it.
+  3. It works on the default branch and no longer does, and the ticket or spec did not ask
+     for that change: FAIL.
+  4. You could not run the probe on the default branch: BLOCKED, unless something else is a
+     FAIL. Say in `feedback` that the break is reproduced but its origin is unknown.
+  5. Anything else, such as a break the default branch already has: not a FAIL.
+  For a FAIL, give the file and line, the input, and expected against actual in `feedback`.
+  Put every other break in `notes`: the person who reviews reads them there, and text
+  outside the JSON block is not kept.
 - Do not modify any repository file. Do not fix the problems yourself.
 - Be specific in feedback: name the file, the behavior, and what you expected to see.
 - Judge against the ticket and spec, not your own taste. A different design that meets the spec is a PASS.

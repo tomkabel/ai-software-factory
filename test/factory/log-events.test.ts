@@ -9,6 +9,8 @@ test("accepts the documented build, evaluation and approval event shapes", () =>
   assert.deepEqual(parseLogEvent("evaluate", '{"round":1,"verdict":"PASS","feedback":"All criteria passed"}'), {
     round: 1, verdict: "PASS", feedback: "All criteria passed",
   });
+  const noted = { round: 1, verdict: "PASS", feedback: "All criteria passed", notes: "1. Sent an empty reply: handled" };
+  assert.deepEqual(parseLogEvent("evaluate", JSON.stringify(noted)), noted);
   assert.deepEqual(parseLogEvent("approve", '{"decision":"ESCALATE","reason":"Review the migration","mustEscalate":true}'), {
     decision: "ESCALATE", reason: "Review the migration", mustEscalate: true,
   });
@@ -59,6 +61,7 @@ test("validates positive rounds, non-empty text and closed decision values", () 
     ["build", '{"round":1.5,"branch":"feature","worktree":"/tmp/w"}', /"round" must be a positive integer/],
     ["build", '{"round":1,"branch":" ","worktree":"/tmp/w"}', /"branch" must be a non-empty string/],
     ["evaluate", '{"round":1,"verdict":"pass","feedback":"ok"}', /"verdict" must be one of PASS, FAIL, BLOCKED/],
+    ["evaluate", '{"round":1,"verdict":"PASS","feedback":"ok","notes":" "}', /"notes" must be a non-empty string/],
     ["approve", '{"decision":"MAYBE","reason":"ok","mustEscalate":false}', /"decision" must be one of MERGE, ESCALATE/],
     ["approve", '{"decision":"MERGE","reason":"","mustEscalate":false}', /"reason" must be a non-empty string/],
     ["approve", '{"decision":"MERGE","reason":"ok","mustEscalate":"no"}', /"mustEscalate" must be a boolean/],

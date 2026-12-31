@@ -50,3 +50,12 @@ test("the issue body carries its marker; reject comments are parsed, last one wi
     { body: "x\nreject: first", createdAt: "2020-01-01T00:01:00Z" },
   ]), "second thought");
 });
+
+test("the issue body shows the evaluator's notes when the last evaluation has them", () => {
+  const body = (extra: Record<string, unknown>): string => {
+    const events = [ev("evaluate", "2020-01-01T10:00:00Z", { verdict: "BLOCKED", feedback: "lock", ...extra }), ev("needs-human", "2020-01-01T10:01:00Z")];
+    return issueBody({ id: "T-004", title: "t", status: "needs-human", stuck: stuckState("T-004", "needs-human", events, skip("s"), now)! });
+  };
+  assert.ok(body({ notes: "1. Empty reply: handled" }).includes("**Evaluator notes:** 1. Empty reply: handled"));
+  assert.ok(!body({}).includes("Evaluator notes"));
+});
