@@ -180,6 +180,9 @@ NOTES: none
 reruns both test commands in the builder's worktree, saves a screenshot to
 `factory/evidence/T-002/after.png` and looks at it. A criterion only counts as
 met if a test actually exercises it or the screenshot shows it.
+Then it tries to break the change in three to five ways and reports what happened.
+A break fails the ticket only if it was reproduced and contradicts the ticket or spec,
+or worked before the change.
 
 ```json
 {
@@ -224,7 +227,7 @@ is cheaper and earlier than the one after it.
 | --- | --- | --- | --- |
 | Edit check | After every `Write` or `Edit` by any agent | Whatever the `editChecks` in `factory/config.json` catch. Here: type errors in `.ts` files and syntax errors in `.js` files. Exit code 2 sends the error straight back to the agent that made the edit. | [`check-edit.sh`](plugins/factory/hooks/check-edit.sh) |
 | Stop cord | When a builder tries to finish | Uncommitted work, or the `check` command failing. The hook blocks the builder up to 3 times, then lets it stop with a failing report so the line escalates instead of looping. | [`builder-gate.sh`](plugins/factory/hooks/builder-gate.sh) |
-| Inspection | After every build | Criteria without real evidence, broken layout, removed features, weakened tests, unrelated changes | [`evaluator.md`](plugins/factory/agents/evaluator.md) |
+| Inspection | After every build | Criteria without real evidence, failures it can reproduce by trying to break the change, broken layout, removed features, weakened tests, unrelated changes | [`evaluator.md`](plugins/factory/agents/evaluator.md) |
 | Hard rules | Before approval | Changes to `alwaysEscalate` paths, deleted files, diffs over `maxDiffLines` (or `maxTestDiffLines`), edited migrations, new migrations matching the destructive pattern (here `DROP`, `RENAME` or `DELETE`) | `escalationCheck` in [`cli.ts`](plugins/factory/scripts/cli.ts) |
 | Judgment | Before approval | Scope creep, data or security risk | [`approver.md`](plugins/factory/agents/approver.md) |
 | Merge queue | At merge | Two good branches that break each other | `merge` in [`cli.ts`](plugins/factory/scripts/cli.ts) |
