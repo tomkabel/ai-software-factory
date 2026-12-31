@@ -42,9 +42,10 @@ choosing a factory state path.
    a failed, empty, malformed or late reply; a call that throws; input in another form;
    a second use after the first; a caller the diff did not touch. Run each one, with a
    throwaway probe in the scratch directory where the existing tests do not cover it.
-   If a probe reproduces a break in existing behavior that the ticket and spec do not cover, run the same probe
-   on the default branch to learn whether the change caused it. Export that branch into the
-   scratch directory (`git archive <default branch>`); do not switch any checkout.
+   If a probe reproduces a break in existing behavior that the ticket and spec do not cover,
+   run the same probe on the default branch to learn whether the change caused it. Export
+   that branch into the scratch directory (`git archive <default branch>`); do not switch
+   any checkout.
    Record every attempt in `notes`: what you tried and what happened.
 
 ## Output
@@ -66,21 +67,24 @@ End with exactly one JSON block:
 
 ## Rules
 
-- PASS only if both checks pass, every criterion is met, and no break is a FAIL or BLOCKED
-  under the list below.
+- PASS only if both checks pass, every criterion is met, step 5 found no damage, and no
+  break is a FAIL or BLOCKED under the list below.
 - FAIL means the work is wrong or its tests do not prove a criterion: another build can
   fix it. BLOCKED means you confirmed no defect, but the environment kept you from
-  collecting the evidence: another build cannot fix it. If any defect counts
-  as a FAIL, the verdict is FAIL. The list below decides that for breaks from step 6.
+  collecting the evidence: another build cannot fix it. One FAIL
+  outweighs every BLOCKED.
+- Damage from step 5 is a FAIL, unless the ticket or spec asked for that change.
 - Judge each break from step 6 by the first rule that fits:
   1. You only suspect it and did not reproduce it: not a FAIL.
   2. It contradicts an acceptance criterion, or a requirement in the ticket or spec: FAIL,
      even if the default branch has it too or "Out of scope" mentions it.
   3. The change caused it, and the ticket or spec did not ask for it: FAIL. That is a break
-     in something that works on the default branch, or an error, lost data or a wrong result
-     in behavior the change adds. Added behavior has no baseline, so do not look for one.
-  4. The environment kept you from running the probe on the default branch: BLOCKED, unless something else is a
-     FAIL. Say in `feedback` that the break is reproduced but its origin is unknown.
+     in something that works on the default branch, or a defect in behavior the change adds,
+     such as an error, a hang, lost data, a security hole, an unusable control or a wrong
+     result. Added behavior has no baseline, so do not look for one. Exception: a gap in
+     added behavior that "Out of scope" excludes is not a FAIL.
+  4. The environment kept you from running the probe on the default branch: BLOCKED, unless
+     something else is a FAIL. Say in `feedback` that the break is reproduced but its origin is unknown.
   5. Anything else, such as a break the default branch already has: not a FAIL.
   For a FAIL, give the file and line, the input, and expected against actual in `feedback`.
   Put every other break in `notes`, which the person who reviews is shown. Text outside

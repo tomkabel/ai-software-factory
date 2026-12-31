@@ -184,7 +184,8 @@ With `pullRequests` set, "awaiting human merge" means "awaiting the PR decision"
 - Write every apostrophe inside a `log` payload as `\u0027`. The payload is a single-quoted shell
   argument, so a plain apostrophe ends it: the text changes, or part of it runs as a command.
 - When `data.policy.pullRequests` is not set, no pull request or issue shows the evaluator's notes.
-  Print them under the ticket's final line, so the person reads them before accepting.
+  Print them under the ticket's final line, in addition to the format steps 6 to 8 give, so
+  the person reads them before accepting.
 - You are the only writer of `factory/tickets/` and `factory/runs/`, and only through the CLI.
 - Never edit product code. If something needs fixing, it goes back through a builder.
 - Never skip the evaluator. The builder does not grade its own work.
