@@ -181,9 +181,10 @@ reruns both test commands in the builder's worktree, saves a screenshot to
 `factory/evidence/T-002/after.png` and looks at it. A criterion only counts as
 met if a test actually exercises it or the screenshot shows it.
 Then it tries to break the change in three to five ways. A break fails the ticket only
-if it was reproduced and either contradicts the ticket or spec, or works on the default
-branch and no longer does. What it tried, and any break it did not count, goes into
-`notes`, which the pull request or the stuck-ticket issue shows to the person who reviews.
+if it was reproduced and either contradicts the ticket or spec, or was caused by the
+change without being asked for. What it tried, and any break it did not count, goes into
+`notes`, which the person who reviews sees in the pull request, in the stuck-ticket issue,
+or at the end of the run when `pullRequests` is not set.
 
 ```json
 {
