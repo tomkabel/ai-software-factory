@@ -125,7 +125,7 @@ Run by the review: None. Every check runs on the pull request. On this host wrap
 - **A `factory` command**: `plugins/factory/bin/factory`, then the `switch (command)` dispatch in
   `plugins/factory/scripts/cli.ts` (`config`, `coordinator-status`, `coordinator-register`, `coordinator-release`,
   `coordinator-accept`, `operation-*`, `preflight`, `board`, `next`, `show`, `spec-accept`, `kaizen-add`, `set`, `add`,
-  `log`, `human-approve`, `escalation-check`, `merge`, `commit-ledger`, `report`, `migrate-ledger`).
+  `log`, `human-approve`, `baseline`, `escalation-check`, `merge`, `commit-ledger`, `report`, `migrate-ledger`).
 - **Separate factory entry points**: `plugins/factory/bin/factory` routes `pr-sync` to `plugins/factory/scripts/pr-sync.ts`
   (ADR 007) and `intake` to `plugins/factory/scripts/intake.ts` (ADR 008); they do not go through `cli.ts`.
 - **A factory skill**: `plugins/factory/skills/*/SKILL.md` (`/factory:run`, `approve`, `reject`, `add`, `board`,

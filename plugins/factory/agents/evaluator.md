@@ -43,9 +43,10 @@ choosing a factory state path.
    a second use after the first; a caller the diff did not touch. Run each one, with a
    throwaway probe in the scratch directory where the existing tests do not cover it.
    If a probe reproduces a break in existing behavior that the ticket and spec do not cover,
-   run the same probe on the default branch to learn whether the change caused it. Export
-   that branch into the scratch directory (`git archive <default branch>`); do not switch
-   any checkout.
+   run the same probe on the default branch to learn whether the change caused it. Run
+   `cd <worktree> && factory baseline HEAD <scratch dir>/baseline --json`: it exports the
+   default branch as it was when the change started. If the probe needs dependencies, run
+   the command in `data.setup` there first. Do not switch any checkout.
    Record every attempt in `notes`: what you tried and what happened.
 
 ## Output

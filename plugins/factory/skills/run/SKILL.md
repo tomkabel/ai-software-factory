@@ -94,16 +94,17 @@ run commands, and the ticket may be on another branch.
 The supervisor must publish the draft through the coordinator before advancing
 the ticket.
 - Canary mode: for each ticket run
-  `factory operation-exec --json -- factory spec-accept <id> --json --content "<draft>"`.
+  `factory operation-exec --json -- factory spec-accept <id> --json --text-file -`, with the
+  exact draft as a quoted heredoc ("Rules of the line").
   `spec-accept` reads the operation token that `operation-exec` exports to its
   child, requires the ticket to be `ready`, validates the draft and commits it
   itself. Do this before any `set <id> specced`. Run tickets one at a time.
   If it rejects the draft, send the error to a fresh spec-writer once; if the second
-  draft is rejected too, `set <id> needs-human "spec rejected: <error>"`.
+  draft is rejected too, `set <id> needs-human` with the text `spec rejected: <error>`.
 - Otherwise that command is not yet usable from this skill; do not publish it directly.
 
 Then for each ticket:
-- If the spec says "Needs human: yes", run `set <id> needs-human "<reason>"` and drop it.
+- If the spec says "Needs human: yes", run `set <id> needs-human` with the reason as text and drop it.
 - Otherwise run `set <id> specced`.
 
 Outside canary mode, commit the specs so every worktree starts with them:
@@ -136,7 +137,8 @@ evaluator decides whether the environment really stops the ticket.
 Run `set <id> reviewing`, then launch one `factory:evaluator` per built ticket in a
 single message. Prompt: ticket id, worktree path, policy digest, and a
 supervisor-provided scratch directory outside all checkouts for evidence.
-Record: `log <id> evaluate '{"round":<r>,"verdict":"PASS|FAIL|BLOCKED","feedback":"<short>","notes":"<notes>"}'`
+Record: `log <id> evaluate` with the text
+`{"round":<r>,"verdict":"PASS|FAIL|BLOCKED","feedback":"<short>","notes":"<notes>"}`.
 Copy `notes` from the evaluator's JSON block without dropping an item: the pull request or the
 stuck-ticket issue shows them to the person who reviews. Leave the field out only if it is missing or empty.
 
@@ -146,16 +148,17 @@ On FAIL:
 - Otherwise `set <id> needs-human "failed inspection <maxRounds> times"`.
 
 On BLOCKED: do not start another build, whatever rounds are left; a builder cannot
-fix the environment. Run `set <id> needs-human "blocked: <what could not run>"`.
+fix the environment. Run `set <id> needs-human` with the text `blocked: <what could not run>`.
 
 ### 6. Approval gate
 For each PASS, launch a `factory:approver` with the ticket id, branch, verdict and policy digest.
 Run `factory escalation-check <branch> --json` yourself and read `data.mustEscalate`
 and its reasons; the approver's decision never overrides it.
-Record: `log <id> approve '{"decision":"MERGE|ESCALATE","reason":"<reason>","mustEscalate":<true|false>}'`
+Record: `log <id> approve` with the text
+`{"decision":"MERGE|ESCALATE","reason":"<reason>","mustEscalate":<true|false>}`.
 - MERGE and `mustEscalate` false: `set <id> approved`.
-- Otherwise: `set <id> needs-human "<reason>"`; if `mustEscalate` is true and the
-  approver said MERGE, use `"escalation-check: <reasons>"`.
+- Otherwise: `set <id> needs-human` with the reason as text; if `mustEscalate` is true and
+  the approver said MERGE, use `escalation-check: <reasons>`.
 
 **Canary mode ends here.** Do not run step 7 or step 8. Print, for each
 `approved` or escalated ticket, exactly one of:
@@ -181,8 +184,15 @@ With `pullRequests` set, "awaiting human merge" means "awaiting the PR decision"
 
 ## Rules of the line
 
-- Write every apostrophe inside a `log` payload as `\u0027`. The payload is a single-quoted shell
-  argument, so a plain apostrophe ends it: the text changes, or part of it runs as a command.
+- Never put a draft, a reason or another text a step names in a shell argument: a quote, a
+  backtick or `$(...)` in it would change it or run as a command. Pass it on stdin with
+  `--text-file -` and a quoted heredoc, whose closing line must not occur in the text:
+
+  ```
+  factory set <id> needs-human --text-file - <<'FACTORY_TEXT'
+  <text, exactly as written, not indented>
+  FACTORY_TEXT
+  ```
 - When `data.policy.pullRequests` is not set, no pull request or issue shows the evaluator's notes.
   Print them under the ticket's final line, in addition to the format steps 6 to 8 give, so
   the person reads them before accepting.

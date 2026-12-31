@@ -22,15 +22,16 @@ cause; do not restate the rejection reason as the kaizen item.
    stop and report its identity; do not join an operation whose token was not
    supplied by its owner.
 3. Form one concise, actionable improvement. Run
-   `factory kaizen-add <id> --item "<improvement>" --dry-run --json`. The dry run
+   `factory kaizen-add <id> --text-file - --dry-run --json` with the improvement on stdin. The dry run
    validates the ticket reference, item, and kaizen file layout without writing.
    Stop if it fails.
-4. Run `factory set <id> rejected "<reason>"` as a plain write. No operation is
+4. Run `factory set <id> rejected --text-file -` with the reason on stdin, as a plain write. No operation is
    held, the same as the `set` calls in `run/SKILL.md`. `operation-exec` cannot
    carry this step: `set` needs explicit operation flags that the child cannot
    receive, and a shell wrapper would make the write a grandchild, which the
    coordinator rejects. Stop if it fails.
-5. Run `factory operation-exec --json -- factory kaizen-add <id> --json --item "<one-line actionable improvement>"`.
+5. Run `factory operation-exec --json -- factory kaizen-add <id> --json --text-file -` with the same
+   one-line improvement on stdin.
    The child is the only process that writes under the operation, and
    `kaizen-add` reads the token that `operation-exec` exports to it, as
    `spec-accept` does in `run/SKILL.md` step 3. The CLI validates that the
@@ -40,7 +41,9 @@ cause; do not restate the rejection reason as the kaizen item.
    command and fails on pending `factory/` changes, which confirms steps 4 and 5
    were published.
 
-Pass the ticket id and reason as shell-quoted arguments. Never run
+Pass the reason and the improvement on stdin with a quoted heredoc
+(`--text-file - <<'FACTORY_TEXT'`, the text, then `FACTORY_TEXT`), never as a shell
+argument: a quote, a backtick or `$(...)` in them would change the text or run as a command. Never run
 `operation-begin` or `operation-resume`. If any command fails, stop, report the
 failed command and its diagnostic, and leave recovery to the coordinator owner.
 If step 4 succeeded and step 5 failed, say so: the ticket is rejected without a

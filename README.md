@@ -254,6 +254,7 @@ the PATH as `factory`. In this repo, `npm run factory -- <command>` runs it too:
 | `board` | Prints every ticket grouped by status, with reasons for blocked ready tickets |
 | `next [n]` | Picks up to `n` ready tickets whose dependencies have merged, by priority; explains blocks on stderr |
 | `show <id>` | Prints a ticket with its spec and run record |
+| `baseline <commit> <dir>` | Exports the default branch as it was when `<commit>` left it, so a probe can run with and without a change |
 | `set <id> <status> [note]` | Moves a ticket and logs the change. Transitional until the coordinator cutover. |
 | `add --title ... [--body ...]` | Files a new ticket with the next id; accepts repeatable `--depends-on T-001`, `--fixes T-001`, and `--new-file path` options |
 | `log <id> <stage> [json]` | Appends an event to `factory/runs/<id>.json`. Free-form events are transitional until the coordinator cutover. |
@@ -264,6 +265,10 @@ the PATH as `factory`. In this repo, `npm run factory -- <command>` runs it too:
 | `migrate-ledger --dry-run --actor <name>` | Freeze v0 source revision, inventory digests, discrepancies, and census without writing |
 | `migrate-ledger --check` | Replay and compare the existing v1 genesis with its frozen v0 source |
 | `migrate-ledger --write --actor <name> --source-revision <sha> --source-digest <sha256:...>` | Publish the one-time v1 snapshot after an explicit dry run; unresolved discrepancies require an exact `--resolution-file` |
+
+`set`, `log`, `human-approve`, `spec-accept` and `kaizen-add` also take their text from
+`--text-file <path>`, or from stdin with `--text-file -`. The skills use stdin for
+everything an agent wrote, so the shell never interprets it.
 
 Only the factory skills write to the ledger, and only through this CLI. `set`,
 free-form `log` and `commit-ledger` are transitional commands kept until the
