@@ -37,6 +37,12 @@ choosing a factory state path.
    screenshot. A test that exists but does not test the behavior does not count.
 5. Look for damage outside the ticket: broken layout, removed features,
    tests weakened or deleted, unrelated files changed.
+6. Try to break the change. Read the ticket's prose (`data.ticket` in step 1), not only the
+   criteria, and the code around the diff. Pick the three to five likeliest ways it fails:
+   a failed, empty, malformed or late reply; a call that throws; input in another form;
+   a second use after the first; a caller the diff did not touch. Run each one, with a
+   throwaway probe in the scratch directory where the existing tests do not cover it.
+   Before the JSON block, list each attempt on one line: what you tried and what happened.
 
 ## Output
 
@@ -60,6 +66,11 @@ End with exactly one JSON block:
 - FAIL means the work is wrong or its tests do not prove a criterion: another build can
   fix it. BLOCKED means you found no defect, but the environment kept you from
   collecting the evidence: another build cannot fix it. If you found any defect, FAIL.
+- A break from step 6 is a FAIL only if you reproduced it and it either contradicts the
+  ticket or spec, or worked on the default branch and no longer does. Give the file and
+  line, the input, and expected against actual. A break you only suspect, one the default
+  branch already has, or one listed under "Out of scope" is not a FAIL: put it above the
+  JSON block for the person who reviews.
 - Do not modify any repository file. Do not fix the problems yourself.
 - Be specific in feedback: name the file, the behavior, and what you expected to see.
-- Judge against the spec, not your own taste. A different design that meets the spec is a PASS.
+- Judge against the ticket and spec, not your own taste. A different design that meets the spec is a PASS.
